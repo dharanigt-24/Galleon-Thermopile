@@ -686,6 +686,28 @@ body {
   outline-offset: 2px;
 }
 
+.door-cost {
+  font-size: 0.54rem;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.72;
+}
+
+.door-btn.is-unlocked .door-cost {
+  display: none;
+}
+
+.door-btn.is-activating {
+  color: #fff2cf;
+  border-color: rgba(255, 214, 128, 0.85);
+  background: rgba(124, 72, 18, 0.55);
+  animation: fullCellPulse 0.45s ease-in-out infinite alternate;
+}
+
+.door-btn.is-activating .door-dot {
+  background: #fff0b2;
+  box-shadow: 0 0 9px rgba(255, 224, 138, 0.95);
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;

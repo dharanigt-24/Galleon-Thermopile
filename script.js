@@ -752,6 +752,18 @@
       g.gain.setValueAtTime(0.0001, now);
       g.gain.linearRampToValueAtTime(0.045, now + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    } else if (action === "activating") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.exponentialRampToValueAtTime(420, now + 0.78);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.075, now + 0.08);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.82);
+      osc.connect(g);
+      g.connect(audio.master);
+      osc.start(now);
+      osc.stop(now + 0.85);
+      return;
     } else if (action === "unlock" || action === "override") {
       osc.type = "triangle";
       osc.frequency.setValueAtTime(196, now);
@@ -2400,6 +2412,7 @@
       window.GalleonDoors.update(doors, dt, {
         diver,
         storage,
+        harvest,
         tf: tfShip,
         screenToShip,
         shipToScreen,
@@ -2407,8 +2420,9 @@
       for (const btn of doorButtons) {
         const d = window.GalleonDoors.getDoor(doors, btn.dataset.door);
         if (!d) continue;
-        btn.classList.toggle("is-locked", !d.unlocked && !d.powered);
-        btn.classList.toggle("is-ready", !d.unlocked && d.powered);
+        btn.classList.toggle("is-locked", !d.unlocked && !d.powered && !d.activating);
+        btn.classList.toggle("is-ready", !d.unlocked && d.powered && !d.activating);
+        btn.classList.toggle("is-activating", d.activating);
         btn.classList.toggle("is-unlocked", d.unlocked);
         btn.classList.toggle("is-open", d.unlocked && d.isOpen);
       }
@@ -2695,7 +2709,7 @@
       if (window.GalleonDoors) {
         const door = window.GalleonDoors.getNearestDoor(doors, clickLocal.x, clickLocal.y, 26);
         if (door) {
-          window.GalleonDoors.interactDoor(doors, door, harvest, onDoorEvent);
+          window.GalleonDoors.interactDoor(doors, door, storage, harvest, onDoorEvent);
           return;
         }
       }
@@ -2834,7 +2848,7 @@
   for (const btn of doorButtons) {
     btn.addEventListener("click", () => {
       const d = window.GalleonDoors.getDoor(doors, btn.dataset.door);
-      if (d) window.GalleonDoors.interactDoor(doors, d, harvest, onDoorEvent);
+      if (d) window.GalleonDoors.interactDoor(doors, d, storage, harvest, onDoorEvent);
     });
   }
 
@@ -3000,7 +3014,7 @@
         if (window.GalleonDoors) {
           const nearDoor = window.GalleonDoors.getNearestDoor(doors, dLocal.x, dLocal.y, 68);
           if (nearDoor) {
-            window.GalleonDoors.interactDoor(doors, nearDoor, harvest, onDoorEvent);
+            window.GalleonDoors.interactDoor(doors, nearDoor, storage, harvest, onDoorEvent);
             return;
           }
         }
