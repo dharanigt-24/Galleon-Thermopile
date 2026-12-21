@@ -13,7 +13,10 @@
   const btnAudio = document.getElementById("btn-audio");
   const btnSonar = document.getElementById("btn-sonar");
   const btnHide = document.getElementById("btn-hide");
+  const btnHelp = document.getElementById("btn-help");
+  const hudLegend = document.getElementById("hud-legend");
   const btnShowHud = document.getElementById("btn-show-hud");
+  const diverDepthEl = document.getElementById("diver-depth");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -50,6 +53,24 @@
       right: false,
       shift: false,
     },
+    legendOpen: false,
+    mouseCruise: false,
+    touchStick: {
+      active: false,
+      id: null,
+      originX: 0,
+      originY: 0,
+      currX: 0,
+      currY: 0,
+      moved: false,
+    },
+    lastKeyTap: {
+      up: 0,
+      down: 0,
+      left: 0,
+      right: 0,
+    },
+    cameraShake: 0,
   };
 
   const diver = window.GalleonPlayer.createDiver(
@@ -293,6 +314,8 @@
     ctx: null,
     master: null,
     creakTimer: null,
+    thrusterGain: null,
+    thrusterFilter: null,
   };
 
   function startAudio() {
@@ -355,8 +378,25 @@
       sub1.start();
       sub2.start();
 
+      // Continuous hydro-jet thruster rush (modulated by diver.dashWeight)
+      const thrusterSrc = a.createBufferSource();
+      thrusterSrc.buffer = noiseBuf;
+      thrusterSrc.loop = true;
+      const thrusterFilter = a.createBiquadFilter();
+      thrusterFilter.type = "bandpass";
+      thrusterFilter.frequency.value = 210;
+      thrusterFilter.Q.value = 1.2;
+      const thrusterGain = a.createGain();
+      thrusterGain.gain.value = 0.0001;
+      thrusterSrc.connect(thrusterFilter);
+      thrusterFilter.connect(thrusterGain);
+      thrusterGain.connect(master);
+      thrusterSrc.start();
+
       audio.ctx = a;
       audio.master = master;
+      audio.thrusterGain = thrusterGain;
+      audio.thrusterFilter = thrusterFilter;
     }
 
     if (audio.ctx.state === "suspended") {
@@ -425,6 +465,26 @@
     g.connect(audio.master);
     osc.start(now);
     osc.stop(now + 2.15);
+  }
+
+  function playSurgeThump() {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(38, now + 0.28);
+
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34);
+
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.36);
   }
 
   function triggerSonar(x, y) {
@@ -1656,6 +1716,51 @@
       ctx.fillRect(0, 0, width, height);
       ctx.restore();
     }
+
+    // Right-click hold swim-toward-beam target reticle
+    if (state.mouseCruise) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(103, 212, 230, 0.55)";
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.arc(state.mouseX, state.mouseY, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = "rgba(148, 238, 252, 0.72)";
+      ctx.beginPath();
+      ctx.arc(state.mouseX, state.mouseY, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Floating virtual thumbstick when dragging on touchscreens
+    const ts = state.touchStick;
+    if (ts.active && ts.moved) {
+      const maxR = 52;
+      const dx = ts.currX - ts.originX;
+      const dy = ts.currY - ts.originY;
+      const dist = Math.hypot(dx, dy);
+      const clampD = Math.min(dist, maxR);
+      const kx = dist > 0.01 ? ts.originX + (dx / dist) * clampD : ts.originX;
+      const ky = dist > 0.01 ? ts.originY + (dy / dist) * clampD : ts.originY;
+      const boosting = dist > maxR * 0.88;
+
+      ctx.save();
+      ctx.fillStyle = "rgba(4, 18, 28, 0.34)";
+      ctx.strokeStyle = boosting ? "rgba(240, 168, 84, 0.65)" : "rgba(103, 212, 230, 0.42)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(ts.originX, ts.originY, maxR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = boosting ? "rgba(240, 168, 84, 0.72)" : "rgba(103, 212, 230, 0.62)";
+      ctx.beginPath();
+      ctx.arc(kx, ky, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   // Simulation update
@@ -1692,6 +1797,34 @@
       if (b.life >= 1) b.life -= 1;
     }
 
+    // Compute analog movement input from right-click cruise or touch virtual joystick
+    let analogX = 0;
+    let analogY = 0;
+    let analogBoost = false;
+
+    if (state.mouseCruise) {
+      const dx = state.mouseX - diver.x;
+      const dy = state.mouseY - diver.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 26) {
+        const mag = Math.min(1, (dist - 18) / 140);
+        analogX = (dx / dist) * mag;
+        analogY = (dy / dist) * mag;
+        if (dist > 250) analogBoost = true;
+      }
+    } else if (state.touchStick.active && state.touchStick.moved) {
+      const maxR = 52;
+      const dx = state.touchStick.currX - state.touchStick.originX;
+      const dy = state.touchStick.currY - state.touchStick.originY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 6) {
+        const mag = Math.min(1, dist / maxR);
+        analogX = (dx / dist) * mag;
+        analogY = (dy / dist) * mag;
+        if (dist > maxR * 0.88) analogBoost = true;
+      }
+    }
+
     // Update player diver character & animations
     const tfShip = getShipTransform();
     window.GalleonPlayer.update(
@@ -1700,6 +1833,9 @@
         width: state.width,
         height: state.height,
         keys: state.keys,
+        moveX: analogX,
+        moveY: analogY,
+        boostInput: analogBoost,
         mouseX: state.mouseX,
         mouseY: state.mouseY,
         pointerActive: state.pointerActive,
@@ -1709,6 +1845,38 @@
       },
       dt
     );
+
+    // Blend diver world position gently into wreck parallax for expansive 3D feel
+    const diverPx = (diver.x / state.width - 0.5) * 2;
+    const diverPy = (diver.y / state.height - 0.5) * 2;
+    state.targetParallaxX = state.pointerActive
+      ? (state.mouseX / state.width - 0.5) * 1.15 + diverPx * 0.85
+      : diverPx * 1.1;
+    state.targetParallaxY = state.pointerActive
+      ? (state.mouseY / state.height - 0.5) * 1.1 + diverPy * 0.7
+      : diverPy * 0.9;
+
+    // Decay subtle surge camera impulse shake
+    state.cameraShake = Math.max(0, state.cameraShake - dt * 3.2);
+
+    // Modulate hydro-jet thruster audio rush smoothly with boost/surge intensity
+    if (audio.ctx && audio.thrusterGain && audio.thrusterFilter && state.audioEnabled) {
+      const now = audio.ctx.currentTime;
+      const thrust = Math.min(1, diver.dashWeight + (diver.surgeTimer > 0 ? 0.5 : 0));
+      audio.thrusterGain.gain.setTargetAtTime(0.0001 + thrust * 0.22, now, 0.06);
+      audio.thrusterFilter.frequency.setTargetAtTime(160 + thrust * 280, now, 0.08);
+    } else if (audio.ctx && audio.thrusterGain) {
+      audio.thrusterGain.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.1);
+    }
+
+    // Sync live abyssal depth readout (392 m near god rays .. 418 m on seabed)
+    if (diverDepthEl) {
+      const depthM = Math.round(392 + (diver.y / Math.max(1, state.height)) * 30);
+      const depthStr = String(depthM);
+      if (diverDepthEl.textContent !== depthStr) {
+        diverDepthEl.textContent = depthStr;
+      }
+    }
 
     // Sync HUD diver animation state badge & thermopile energy bar
     if (playerStateEl) {
@@ -1720,6 +1888,7 @@
     }
     if (playerEnergyEl) {
       playerEnergyEl.style.width = `${Math.round(diver.energy * 100)}%`;
+      playerEnergyEl.classList.toggle("is-exhausted", diver.exhausted);
     }
 
     // Fish school
@@ -1813,6 +1982,12 @@
     const sonarBoost = update(dt);
     const t = state.time;
 
+    ctx.save();
+    if (state.cameraShake > 0.01) {
+      const amt = state.cameraShake * 4.5;
+      ctx.translate((Math.random() - 0.5) * amt, (Math.random() - 0.5) * amt);
+    }
+
     drawAbyssBackdrop(t);
     drawGodRays(t);
     drawDistantReef(t);
@@ -1829,6 +2004,7 @@
     drawKelpCluster(entities.kelpFront, t, 1.0);
     drawBubblesAndSnow(t);
     drawSearchlightAndSonar();
+    ctx.restore();
 
     requestAnimationFrame(render);
   }
@@ -1837,22 +2013,79 @@
   window.addEventListener("resize", resize);
 
   window.addEventListener("pointermove", (e) => {
+    if (e.pointerType === "touch") return;
     state.pointerActive = true;
     state.targetMouseX = e.clientX;
     state.targetMouseY = e.clientY;
-    state.targetParallaxX = (e.clientX / state.width - 0.5) * 2;
-    state.targetParallaxY = (e.clientY / state.height - 0.5) * 2;
   });
 
   window.addEventListener("pointerleave", () => {
     state.pointerActive = false;
-    state.targetParallaxX = 0;
-    state.targetParallaxY = 0;
+    state.mouseCruise = false;
   });
 
-  canvas.addEventListener("pointerdown", () => {
+  // Suppress browser context menu on canvas so right-click hold can steer diver smoothly
+  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") {
+      const ts = state.touchStick;
+      ts.active = true;
+      ts.id = e.pointerId;
+      ts.originX = e.clientX;
+      ts.originY = e.clientY;
+      ts.currX = e.clientX;
+      ts.currY = e.clientY;
+      ts.moved = false;
+      state.pointerActive = true;
+      state.targetMouseX = e.clientX;
+      state.targetMouseY = e.clientY;
+      return;
+    }
+
+    if (e.button === 2 || e.button === 1) {
+      state.mouseCruise = true;
+      state.pointerActive = true;
+      state.targetMouseX = e.clientX;
+      state.targetMouseY = e.clientY;
+      return;
+    }
+
     triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
   });
+
+  window.addEventListener("pointermove", (e) => {
+    if (e.pointerType !== "touch") return;
+    const ts = state.touchStick;
+    if (!ts.active || ts.id !== e.pointerId) return;
+    ts.currX = e.clientX;
+    ts.currY = e.clientY;
+    if (Math.hypot(ts.currX - ts.originX, ts.currY - ts.originY) > 10) {
+      ts.moved = true;
+    }
+    state.targetMouseX = e.clientX;
+    state.targetMouseY = e.clientY;
+  });
+
+  function endPointerControl(e) {
+    if (e.pointerType === "touch") {
+      const ts = state.touchStick;
+      if (ts.active && ts.id === e.pointerId) {
+        if (!ts.moved) {
+          // Quick tap triggers sonar pulse
+          triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
+        }
+        ts.active = false;
+        ts.id = null;
+        ts.moved = false;
+      }
+    } else if (e.button === 2 || e.button === 1) {
+      state.mouseCruise = false;
+    }
+  }
+
+  window.addEventListener("pointerup", endPointerControl);
+  window.addEventListener("pointercancel", endPointerControl);
 
   function syncAnimButtons(mode) {
     for (const btn of animButtons) {
@@ -1905,31 +2138,66 @@
     triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
   });
 
+  function toggleLegend(open) {
+    state.legendOpen = typeof open === "boolean" ? open : !state.legendOpen;
+    if (hudLegend) hudLegend.classList.toggle("hidden", !state.legendOpen);
+    if (btnHelp) {
+      btnHelp.classList.toggle("active", state.legendOpen);
+      btnHelp.setAttribute("aria-expanded", String(state.legendOpen));
+    }
+  }
+
+  if (btnHelp) {
+    btnHelp.addEventListener("click", () => toggleLegend());
+  }
+
   function toggleHud(hide) {
     state.hudHidden = typeof hide === "boolean" ? hide : !state.hudHidden;
     hudTitle.classList.toggle("hidden", state.hudHidden);
     hudControls.classList.toggle("hidden", state.hudHidden);
     if (hudAnim) hudAnim.classList.toggle("hidden", state.hudHidden);
+    if (hudLegend && state.hudHidden) hudLegend.classList.add("hidden");
+    else if (hudLegend && state.legendOpen) hudLegend.classList.remove("hidden");
     btnShowHud.classList.toggle("hidden", !state.hudHidden);
   }
 
   btnHide.addEventListener("click", () => toggleHud(true));
   btnShowHud.addEventListener("click", () => toggleHud(false));
 
+  function tryDoubleTapSurge(dirKey, dx, dy) {
+    const now = performance.now();
+    const prev = state.lastKeyTap[dirKey] || 0;
+    state.lastKeyTap[dirKey] = now;
+    if (now - prev <= 260) {
+      state.lastKeyTap[dirKey] = 0;
+      const fired = window.GalleonPlayer.triggerSurge(diver, dx, dy);
+      if (fired) {
+        state.cameraShake = 0.65;
+        playSurgeThump();
+        syncAnimButtons("auto");
+      }
+    }
+  }
+
   function handleKeyChange(e, pressed) {
     const k = e.key.toLowerCase();
+    const isFresh = pressed && !e.repeat;
     if (k === "w" || k === "arrowup") {
       state.keys.up = pressed;
       if (k === "arrowup") e.preventDefault();
+      if (isFresh) tryDoubleTapSurge("up", 0, -1);
     } else if (k === "s" || k === "arrowdown") {
       state.keys.down = pressed;
       if (k === "arrowdown") e.preventDefault();
+      if (isFresh) tryDoubleTapSurge("down", 0, 1);
     } else if (k === "a" || k === "arrowleft") {
       state.keys.left = pressed;
       if (k === "arrowleft") e.preventDefault();
+      if (isFresh) tryDoubleTapSurge("left", -1, 0);
     } else if (k === "d" || k === "arrowright") {
       state.keys.right = pressed;
       if (k === "arrowright") e.preventDefault();
+      if (isFresh) tryDoubleTapSurge("right", 1, 0);
     } else if (e.key === "Shift") {
       state.keys.shift = pressed;
     }
@@ -1937,9 +2205,20 @@
 
   window.addEventListener("keydown", (e) => {
     handleKeyChange(e, true);
-    if (e.key === "h" || e.key === "H") {
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === "h") {
       toggleHud();
-    } else if (e.key === " ") {
+    } else if (k === "f") {
+      btnLight.click();
+    } else if (k === "l") {
+      btnLantern.click();
+    } else if (k === "r") {
+      window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);
+      syncAnimButtons("auto");
+    } else if (k === "?" || k === "/") {
+      toggleLegend();
+    } else if (k === "e" || e.key === " ") {
       e.preventDefault();
       triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
     }
@@ -1955,6 +2234,9 @@
     state.keys.left = false;
     state.keys.right = false;
     state.keys.shift = false;
+    state.mouseCruise = false;
+    state.touchStick.active = false;
+    state.touchStick.moved = false;
   });
 
   // Boot

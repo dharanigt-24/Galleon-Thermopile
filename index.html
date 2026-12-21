@@ -16,9 +16,9 @@
 
   <!-- Minimal atmospheric overlay -->
   <header class="hud hud-title" id="hud-title">
-    <p class="hud-kicker">ABYSSAL WRECK · 412 M</p>
+    <p class="hud-kicker">ABYSSAL WRECK · <span id="diver-depth">412</span> M</p>
     <h1>Galleon</h1>
-    <p class="hud-hint">WASD / Arrows swim · Shift boost · Click sonar</p>
+    <p class="hud-hint">WASD swim · Shift boost · Double-tap surge · Click sonar</p>
   </header>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -31,13 +31,31 @@
     <button id="btn-audio" class="ctrl" type="button" aria-pressed="false" title="Toggle procedural underwater audio">
       <span class="dot dot-muted"></span>Audio
     </button>
-    <button id="btn-sonar" class="ctrl" type="button" title="Emit sonar ping">
+    <button id="btn-sonar" class="ctrl" type="button" title="Emit sonar ping (Space)">
       Sonar
+    </button>
+    <button id="btn-help" class="ctrl ctrl-icon" type="button" aria-expanded="false" aria-controls="hud-legend" title="Controls legend (?)">
+      ?
     </button>
     <button id="btn-hide" class="ctrl ctrl-icon" type="button" aria-label="Hide HUD" title="Toggle interface (H)">
       ×
     </button>
   </nav>
+
+  <!-- Compact collapsible controls legend -->
+  <section class="hud hud-legend hidden" id="hud-legend" aria-label="Controls reference">
+    <h2>Controls</h2>
+    <dl>
+      <dt>WASD / Arrows</dt><dd>Swim (8-way)</dd>
+      <dt>Shift</dt><dd>Thermopile boost</dd>
+      <dt>Double-tap dir</dt><dd>Jet surge dash</dd>
+      <dt>Right-hold mouse</dt><dd>Swim toward beam</dd>
+      <dt>Click / Space</dt><dd>Sonar pulse</dd>
+      <dt>F / L / R</dt><dd>Beam · Lantern · Reset</dd>
+      <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
+      <dt>H / ?</dt><dd>Hide HUD · Legend</dd>
+    </dl>
+  </section>
 
   <button id="btn-show-hud" class="hud-restore hidden" type="button" aria-label="Show HUD" title="Show interface (H)">
     HUD

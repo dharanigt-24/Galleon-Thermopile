@@ -52,6 +52,8 @@ window.GalleonPlayer = (() => {
       swimWeight: 0,
       dashWeight: 0,
       sonarTimer: 0, // > 0 during sonar pulse animation
+      surgeTimer: 0, // > 0 during double-tap surge impulse
+      surgeCooldown: 0,
       landSquish: 0, // subtle cushion when brushing seabed
       bubbleCooldown: 0,
       siltCooldown: 0,
@@ -69,6 +71,7 @@ window.GalleonPlayer = (() => {
       plume: [],
       silt: [],
       flares: [],
+      wakes: [],
     };
   }
 
@@ -155,6 +158,81 @@ window.GalleonPlayer = (() => {
     }
   }
 
+  function triggerSurge(diver, dirX, dirY) {
+    if (diver.surgeCooldown > 0 || diver.exhausted || diver.energy < 0.22) {
+      return false;
+    }
+    const len = Math.hypot(dirX, dirY) || 1;
+    const nx = dirX / len;
+    const ny = dirY / len;
+
+    diver.previewMode = "auto";
+    diver.energy = Math.max(0, diver.energy - 0.26);
+    if (diver.energy <= 0.01) diver.exhausted = true;
+    diver.surgeTimer = 0.34;
+    diver.surgeCooldown = 0.4;
+    diver.vx += nx * 365;
+    diver.vy += ny * 340;
+    const spd = Math.hypot(diver.vx, diver.vy);
+    if (spd > 430) {
+      diver.vx = (diver.vx / spd) * 430;
+      diver.vy = (diver.vy / spd) * 430;
+    }
+    if (Math.abs(nx) > 0.2) diver.facing = nx > 0 ? 1 : -1;
+
+    // Wake shock ring behind diver
+    diver.wakes.push({
+      x: diver.x - nx * 12,
+      y: diver.y - ny * 10,
+      angle: Math.atan2(ny, nx),
+      r: 8,
+      alpha: 0.82,
+    });
+
+    // Dense burst of thruster bubbles & amber sparks
+    for (let i = 0; i < 12; i++) {
+      spawnBubble(
+        diver,
+        diver.x - nx * (8 + Math.random() * 10),
+        diver.y - ny * (8 + Math.random() * 10),
+        -nx * (45 + Math.random() * 65) + (Math.random() - 0.5) * 45,
+        -ny * (45 + Math.random() * 65) + (Math.random() - 0.5) * 40,
+        1.5 + Math.random() * 3.0,
+        0.95 + Math.random() * 0.75
+      );
+      if (i % 2 === 0) {
+        spawnPlume(
+          diver,
+          diver.x - nx * 10,
+          diver.y - ny * 10,
+          -nx * (95 + Math.random() * 75) + (Math.random() - 0.5) * 35,
+          -ny * (95 + Math.random() * 75) + (Math.random() - 0.5) * 35
+        );
+      }
+    }
+    return true;
+  }
+
+  function reset(diver, x, y) {
+    diver.x = x;
+    diver.y = y;
+    diver.vx = 0;
+    diver.vy = 0;
+    diver.facing = 1;
+    diver.flipScale = 1;
+    diver.pitch = -0.14;
+    diver.energy = 1;
+    diver.exhausted = false;
+    diver.surgeTimer = 0;
+    diver.previewMode = "auto";
+    for (let i = 0; i < diver.tether.length; i++) {
+      diver.tether[i].x = x - i * TETHER_SEG_LEN;
+      diver.tether[i].y = y + i * 2;
+      diver.tether[i].px = diver.tether[i].x;
+      diver.tether[i].py = diver.tether[i].y;
+    }
+  }
+
   // Transform a local point inside the diver's rotated/flipped frame properly
   function shipPoint(diver, lx, ly, scale) {
     const rot = diver.pitch * diver.flipScale;
@@ -214,27 +292,31 @@ window.GalleonPlayer = (() => {
     diver.animTime += dt;
     const t = diver.animTime;
 
-    // Input vector
-    let ix = 0;
-    let iy = 0;
+    // Input vector (unified keyboard + analog joystick / mouse cruise)
+    let ix = env.moveX || 0;
+    let iy = env.moveY || 0;
     if (keys.left) ix -= 1;
     if (keys.right) ix += 1;
     if (keys.up) iy -= 1;
     if (keys.down) iy += 1;
 
-    // If user presses movement keys while in preview lock, return smoothly to live auto control
-    if (ix !== 0 || iy !== 0) {
+    const inputLenRaw = Math.hypot(ix, iy);
+    if (inputLenRaw > 1) {
+      ix /= inputLenRaw;
+      iy /= inputLenRaw;
+    }
+    const inputLen = Math.min(1, inputLenRaw);
+
+    // If user actively moves while in preview lock, return smoothly to live auto control
+    if (inputLen > 0.08) {
       if (diver.previewMode !== "auto") {
         diver.previewMode = "auto";
         if (typeof env.onModeAuto === "function") env.onModeAuto();
       }
     }
 
-    const inputLen = Math.hypot(ix, iy);
-    if (inputLen > 1) {
-      ix /= inputLen;
-      iy /= inputLen;
-    }
+    if (diver.surgeCooldown > 0) diver.surgeCooldown = Math.max(0, diver.surgeCooldown - dtRaw);
+    if (diver.surgeTimer > 0) diver.surgeTimer = Math.max(0, diver.surgeTimer - dt);
 
     // Preview mode simulation flags (so users can inspect every animation cleanly in-scene)
     let isSwimming = false;
@@ -261,29 +343,34 @@ window.GalleonPlayer = (() => {
       diver.vy = lerp(diver.vy, Math.sin(t * 2.2) * 10, 1 - Math.exp(-dt * 4));
     } else {
       // Live interactive underwater physics
-      const wantsDash = keys.shift && inputLen > 0.05 && !diver.exhausted && diver.energy > 0.04;
-      if (wantsDash) {
-        diver.energy = Math.max(0, diver.energy - dt * 0.42);
+      const boostHeld = Boolean(keys.shift || env.boostInput);
+      const wantsDash =
+        (boostHeld && inputLen > 0.05 && !diver.exhausted && diver.energy > 0.03) ||
+        diver.surgeTimer > 0;
+      if (boostHeld && inputLen > 0.05 && !diver.exhausted && diver.surgeTimer <= 0) {
+        diver.energy = Math.max(0, diver.energy - dt * 0.4);
         if (diver.energy <= 0.01) diver.exhausted = true;
-      } else {
-        diver.energy = Math.min(1, diver.energy + dt * 0.26);
-        if (diver.exhausted && diver.energy > 0.28) diver.exhausted = false;
+      } else if (diver.surgeTimer <= 0) {
+        diver.energy = Math.min(1, diver.energy + dt * 0.27);
+        if (diver.exhausted && diver.energy > 0.26) diver.exhausted = false;
       }
 
-      const accel = wantsDash ? 680 : 340;
-      const maxSpeed = wantsDash ? 290 : 148;
+      const accel = wantsDash ? 700 : 370;
+      const maxSpeed = diver.surgeTimer > 0 ? 430 : wantsDash ? 305 : 158;
       diver.vx += ix * accel * dt;
       diver.vy += iy * accel * dt;
 
-      // Water drag (exponential damping)
-      const drag = inputLen > 0 ? 0.945 : 0.918;
-      diver.vx *= Math.pow(drag, dt * 60);
-      diver.vy *= Math.pow(drag, dt * 60);
-
-      // Gentle neutral buoyancy bob force when hovering
-      if (inputLen === 0) {
+      // Subtle living ocean tidal current when drifting
+      const currentX = Math.sin(t * 0.28) * 9;
+      if (inputLen < 0.08 && diver.surgeTimer <= 0) {
+        diver.vx += (currentX - diver.vx) * 0.28 * dt;
         diver.vy += Math.sin(t * 1.35) * 18 * dt;
       }
+
+      // Water drag (exponential damping)
+      const drag = inputLen > 0.05 || diver.surgeTimer > 0 ? 0.948 : 0.92;
+      diver.vx *= Math.pow(drag, dt * 60);
+      diver.vy *= Math.pow(drag, dt * 60);
 
       const spd = Math.hypot(diver.vx, diver.vy);
       if (spd > maxSpeed) {
@@ -296,10 +383,10 @@ window.GalleonPlayer = (() => {
       diver.y += diver.vy * dt;
 
       isDashing = wantsDash;
-      isSwimming = inputLen > 0.05 || spd > 28;
+      isSwimming = inputLen > 0.05 || spd > 26;
     }
 
-    // Soft viewport bounds + pixel-exact seabed collision
+    // Soft viewport bounds + pixel-exact seabed collision with slope sliding
     const padX = 48 * scale;
     const minY = Math.max(76, height * 0.11);
     const floorY = getSeabedY(diver.x) - 24 * scale;
@@ -323,8 +410,13 @@ window.GalleonPlayer = (() => {
         diver.landSquish = Math.max(diver.landSquish, impact * 0.7);
         spawnSilt(diver, diver.x, floorY + 24 * scale, Math.sign(diver.vx) || 1);
       }
+      // Compute seabed dune tangent slope so swimming along the floor glides smoothly
+      const slope = (getSeabedY(diver.x + 8) - getSeabedY(diver.x - 8)) / 16;
+      const pushY = diver.vx * slope;
       diver.y = floorY;
-      diver.vy = Math.min(0, diver.vy * -0.15);
+      if (diver.vy > pushY) {
+        diver.vy = Math.min(pushY, diver.vy * -0.1);
+      }
     }
     diver.landSquish = Math.max(0, diver.landSquish - dt * 2.4);
 
@@ -333,7 +425,7 @@ window.GalleonPlayer = (() => {
     diver.siltCooldown -= dt;
     if (distFloor < 34 * scale && (isSwimming || Math.abs(diver.vx) > 25) && diver.siltCooldown <= 0) {
       spawnSilt(diver, diver.x - diver.flipScale * 14 * scale, floorY + 24 * scale, -diver.flipScale);
-      diver.siltCooldown = isDashing ? 0.06 : 0.16;
+      diver.siltCooldown = isDashing ? 0.055 : 0.15;
     }
 
     // Keep preview dive nicely centered if drifting slightly while testing swim/dash
@@ -344,11 +436,17 @@ window.GalleonPlayer = (() => {
       diver.y = lerp(diver.y, homeY + Math.sin(t * 1.4) * 10, 1 - Math.exp(-dt * 2.2));
     }
 
-    // Facing direction (tracks movement while swimming, or pointer while hovering)
-    if (preview === "auto" && Math.abs(ix) > 0.15) {
+    // Facing direction:
+    //  - strong boost/cruise faces travel direction
+    //  - hovering or gentle reverse backpedal tracks pointer so headlamp stays aimed on target
+    if (preview === "auto" && (isDashing || Math.abs(ix) > 0.55 && !pointerActive)) {
+      if (Math.abs(ix) > 0.12) diver.facing = ix > 0 ? 1 : -1;
+    } else if (preview === "auto" && Math.abs(ix) > 0.45 && Math.abs(mouseX - diver.x) < 120) {
       diver.facing = ix > 0 ? 1 : -1;
     } else if (pointerActive && Math.abs(mouseX - diver.x) > 16) {
       diver.facing = mouseX >= diver.x ? 1 : -1;
+    } else if (preview === "auto" && Math.abs(ix) > 0.15) {
+      diver.facing = ix > 0 ? 1 : -1;
     }
 
     // Smooth horizontal flip easing (avoids snapping!)
@@ -512,6 +610,13 @@ window.GalleonPlayer = (() => {
       f.r += 155 * dt;
       f.alpha = Math.max(0, f.alpha - dt * 1.9);
       if (f.alpha <= 0.01) diver.flares.splice(i, 1);
+    }
+
+    for (let i = diver.wakes.length - 1; i >= 0; i--) {
+      const w = diver.wakes[i];
+      w.r += 96 * dt;
+      w.alpha = Math.max(0, w.alpha - dt * 2.1);
+      if (w.alpha <= 0.01) diver.wakes.splice(i, 1);
     }
   }
 
@@ -696,6 +801,19 @@ window.GalleonPlayer = (() => {
       ctx.beginPath();
       ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
       ctx.stroke();
+    }
+
+    // Directional wake shock rings from double-tap jet surge
+    for (const w of diver.wakes) {
+      ctx.save();
+      ctx.translate(w.x, w.y);
+      ctx.rotate(w.angle);
+      ctx.strokeStyle = `rgba(248, 198, 118, ${w.alpha * 0.72})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, w.r * 0.42, w.r, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
     }
     ctx.restore();
 
@@ -941,5 +1059,7 @@ window.GalleonPlayer = (() => {
     update,
     draw,
     triggerSonar,
+    triggerSurge,
+    reset,
   };
 })();
