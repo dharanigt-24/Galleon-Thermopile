@@ -30,6 +30,10 @@
   const sensorTempEl = document.getElementById("sensor-temp");
   const sensorMarkerEl = document.getElementById("sensor-marker");
   const sensorArrowEl = document.getElementById("sensor-arrow");
+  const harvestFillEl = document.getElementById("harvest-fill");
+  const harvestPctEl = document.getElementById("harvest-pct");
+  const btnHarvest = document.getElementById("btn-harvest");
+  const btnDischarge = document.getElementById("btn-discharge");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -69,6 +73,7 @@
       left: false,
       right: false,
       shift: false,
+      q: false,
     },
     legendOpen: false,
     mouseCruise: false,
@@ -97,6 +102,7 @@
   const mech = window.GalleonMechanisms.createState();
   const thermal = window.GalleonThermal.createState();
   const sensor = window.GalleonSensor.createState();
+  const harvest = window.GalleonHarvest.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -351,6 +357,8 @@
     creakTimer: null,
     thrusterGain: null,
     thrusterFilter: null,
+    siphonOsc: null,
+    siphonGain: null,
   };
 
   function startAudio() {
@@ -432,6 +440,18 @@
       audio.master = master;
       audio.thrusterGain = thrusterGain;
       audio.thrusterFilter = thrusterFilter;
+
+      // Continuous harmonic siphon hum modulated by heat harvesting beam
+      const siphonOsc = a.createOscillator();
+      siphonOsc.type = "sine";
+      siphonOsc.frequency.value = 160;
+      const siphonGain = a.createGain();
+      siphonGain.gain.value = 0.0001;
+      siphonOsc.connect(siphonGain);
+      siphonGain.connect(master);
+      siphonOsc.start();
+      audio.siphonOsc = siphonOsc;
+      audio.siphonGain = siphonGain;
     }
 
     if (audio.ctx.state === "suspended") {
@@ -584,6 +604,59 @@
     g.connect(audio.master);
     osc.start(now);
     osc.stop(now + 0.11);
+  }
+
+  function playFullChargeChime() {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    for (const [freq, delay] of [[523.25, 0], [659.25, 0.09], [783.99, 0.18]]) {
+      const osc = a.createOscillator();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + delay);
+      const g = a.createGain();
+      g.gain.setValueAtTime(0.0001, now + delay);
+      g.gain.linearRampToValueAtTime(0.055, now + delay + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.45);
+      osc.connect(g);
+      g.connect(audio.master);
+      osc.start(now + delay);
+      osc.stop(now + delay + 0.48);
+    }
+  }
+
+  function playDischargeBoom(power) {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(160 + power * 60, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.65);
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.18, now + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.75);
+  }
+
+  function fireThermalDischarge() {
+    if (!window.GalleonHarvest) return false;
+    const ok = window.GalleonHarvest.triggerDischarge(harvest, {
+      diver,
+      thermal,
+      mech,
+      tf: getShipTransform(),
+      screenToShip,
+      onDischarge: (power) => {
+        state.cameraShake = Math.max(state.cameraShake, 0.78 * power + 0.25);
+        playDischargeBoom(power);
+      },
+    });
+    return ok;
   }
 
   function onMechEvent(action) {
@@ -2118,6 +2191,40 @@
       }
     }
 
+    // Update heat energy harvesting siphon, stored cell & thermal discharge bursts
+    if (window.GalleonHarvest) {
+      window.GalleonHarvest.update(harvest, dt, state.time, {
+        diver,
+        thermal,
+        sensor,
+        siphonHeld: state.keys.q,
+        onFullCharge: playFullChargeChime,
+      });
+
+      if (harvestFillEl) {
+        const pct = Math.round((harvest.stored / harvest.maxStored) * 100);
+        harvestFillEl.style.width = `${pct}%`;
+        harvestFillEl.classList.toggle("is-full", pct >= 99);
+        if (harvestPctEl) {
+          const pStr = `${pct}%`;
+          if (harvestPctEl.textContent !== pStr) harvestPctEl.textContent = pStr;
+        }
+      }
+      if (btnDischarge) {
+        btnDischarge.classList.toggle("is-ready", harvest.stored >= 20);
+      }
+      if (audio.ctx && audio.siphonGain && audio.siphonOsc) {
+        const now = audio.ctx.currentTime;
+        const activeAmt = state.audioEnabled ? harvest.beamAlpha : 0;
+        audio.siphonGain.gain.setTargetAtTime(0.0001 + activeAmt * 0.045, now, 0.08);
+        audio.siphonOsc.frequency.setTargetAtTime(
+          145 + (harvest.stored / harvest.maxStored) * 200,
+          now,
+          0.1
+        );
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2304,6 +2411,9 @@
       shipScale: getShipTransform().scale,
       lightEnabled: state.lightEnabled,
     });
+    if (window.GalleonHarvest) {
+      window.GalleonHarvest.draw(ctx, harvest, t, { diver });
+    }
     drawKelpCluster(entities.kelpFront, t, 1.0);
     drawBubblesAndSnow(t);
     drawSearchlightAndSonar();
@@ -2481,6 +2591,20 @@
     });
   }
 
+  if (btnHarvest) {
+    btnHarvest.addEventListener("click", () => {
+      harvest.autoHarvest = !harvest.autoHarvest;
+      btnHarvest.classList.toggle("active", harvest.autoHarvest);
+      btnHarvest.setAttribute("aria-pressed", String(harvest.autoHarvest));
+    });
+  }
+
+  if (btnDischarge) {
+    btnDischarge.addEventListener("click", () => {
+      fireThermalDischarge();
+    });
+  }
+
   for (const btn of ballastButtons) {
     btn.addEventListener("click", () => {
       window.GalleonMechanisms.toggle(mech, btn.dataset.ballast, onMechEvent);
@@ -2590,6 +2714,8 @@
       if (isFresh) tryDoubleTapSurge("right", 1, 0);
     } else if (e.key === "Shift") {
       state.keys.shift = pressed;
+    } else if (k === "q") {
+      state.keys.q = pressed;
     }
   }
 
@@ -2607,6 +2733,8 @@
       if (btnCutaway) btnCutaway.click();
     } else if (k === "t") {
       if (btnThermal) btnThermal.click();
+    } else if (k === "x") {
+      fireThermalDischarge();
     } else if (k === "r") {
       state.navTargetDeckId = null;
       window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);
@@ -2614,7 +2742,7 @@
     } else if (k === "?" || k === "/") {
       toggleLegend();
     } else if (k === "e") {
-      // Context-smart [E]: toggle nearby valve -> stoke nearby ember -> emit sonar
+      // Context-smart [E]: power-engage nearby valve (uses 25% cell if available) -> super-stoke nearby ember -> sonar
       if (window.GalleonMechanisms) {
         const dLocal = screenToShip(diver.x, diver.y, getShipTransform());
         const toggled = window.GalleonMechanisms.toggleNearest(
@@ -2624,11 +2752,22 @@
           68,
           onMechEvent
         );
-        if (toggled) return;
+        if (toggled) {
+          if (window.GalleonHarvest && window.GalleonHarvest.spendCharge(harvest, 25)) {
+            toggled.charge = Math.max(toggled.charge, toggled.target > 0.5 ? 0.68 : 0.2);
+            toggled.ventTimer = 0.9;
+          }
+          return;
+        }
       }
       if (window.GalleonThermal) {
-        const stoked = window.GalleonThermal.stokeAt(thermal, diver.x, diver.y, 64);
-        if (stoked) {
+        const nearEmber = window.GalleonThermal.getNearestEmber(thermal, diver.x, diver.y, 96);
+        if (nearEmber) {
+          const paid = window.GalleonHarvest && window.GalleonHarvest.spendCharge(harvest, 18);
+          window.GalleonThermal.stokeAt(thermal, diver.x, diver.y, paid ? 115 : 68);
+          if (paid) {
+            window.GalleonThermal.stokeAt(thermal, diver.x, diver.y, 115);
+          }
           playEmberStoke();
           return;
         }
@@ -2650,6 +2789,7 @@
     state.keys.left = false;
     state.keys.right = false;
     state.keys.shift = false;
+    state.keys.q = false;
     state.mouseCruise = false;
     state.touchStick.active = false;
     state.touchStick.moved = false;

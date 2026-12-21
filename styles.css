@@ -534,6 +534,45 @@ body {
   transition: transform 0.08s linear, color 0.16s ease;
 }
 
+.harvest-strip {
+  border-color: rgba(255, 198, 96, 0.24);
+}
+
+.cell-track {
+  width: 56px;
+  height: 5px;
+}
+
+.cell-fill {
+  width: 28%;
+  background: linear-gradient(90deg, #e07c2e, #f5b952, #fff0ba);
+  box-shadow: 0 0 8px rgba(248, 178, 72, 0.45);
+}
+
+.cell-fill.is-full {
+  animation: fullCellPulse 0.8s ease-in-out infinite alternate;
+}
+
+@keyframes fullCellPulse {
+  from { filter: brightness(0.95); }
+  to { filter: brightness(1.3); }
+}
+
+.harvest-readout {
+  min-width: 34px;
+  border-left: none;
+  padding-left: 2px;
+  padding-right: 4px;
+  color: #ffd07a;
+  border-right: 1px solid rgba(118, 178, 196, 0.2);
+}
+
+.harvest-strip .ballast-btn.is-ready {
+  color: #fff2cf;
+  border-color: rgba(255, 206, 108, 0.65);
+  background: rgba(116, 66, 18, 0.5);
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;
