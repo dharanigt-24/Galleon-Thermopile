@@ -34,6 +34,12 @@
   const harvestPctEl = document.getElementById("harvest-pct");
   const btnHarvest = document.getElementById("btn-harvest");
   const btnDischarge = document.getElementById("btn-discharge");
+  const bankBarStern = document.getElementById("bank-bar-stern");
+  const bankBarMain = document.getElementById("bank-bar-main");
+  const bankBarBow = document.getElementById("bank-bar-bow");
+  const bankTotalEl = document.getElementById("bank-total");
+  const btnBankStore = document.getElementById("btn-bank-store");
+  const btnBankDraw = document.getElementById("btn-bank-draw");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -103,6 +109,7 @@
   const thermal = window.GalleonThermal.createState();
   const sensor = window.GalleonSensor.createState();
   const harvest = window.GalleonHarvest.createState();
+  const storage = window.GalleonStorage.createState(harvest);
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -657,6 +664,77 @@
       },
     });
     return ok;
+  }
+
+  function playTransferTone(kind) {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "sine";
+    if (kind === "deposit") {
+      osc.frequency.setValueAtTime(320, now);
+      osc.frequency.exponentialRampToValueAtTime(520, now + 0.18);
+    } else {
+      osc.frequency.setValueAtTime(540, now);
+      osc.frequency.exponentialRampToValueAtTime(310, now + 0.18);
+    }
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.06, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  function doBankStore(specificBank) {
+    if (!window.GalleonStorage) return false;
+    const tf = getShipTransform();
+    const bank =
+      specificBank ||
+      storage.nearBank ||
+      window.GalleonStorage.findBestDepositBank(storage);
+    if (!bank) return false;
+    const bankScreen = shipToScreen(bank.lx, bank.ly, tf);
+    const amt = window.GalleonStorage.deposit(
+      storage,
+      harvest,
+      bank,
+      { x: diver.x - diver.flipScale * 8, y: diver.y - 2 },
+      bankScreen,
+      30,
+      (kind) => {
+        playTransferTone(kind);
+        window.GalleonStorage.saveState(storage, harvest);
+      }
+    );
+    return amt > 0;
+  }
+
+  function doBankDraw(specificBank) {
+    if (!window.GalleonStorage) return false;
+    const tf = getShipTransform();
+    const bank =
+      specificBank ||
+      storage.nearBank ||
+      window.GalleonStorage.findBestDrawBank(storage);
+    if (!bank) return false;
+    const bankScreen = shipToScreen(bank.lx, bank.ly, tf);
+    const amt = window.GalleonStorage.drawFromBank(
+      storage,
+      harvest,
+      bank,
+      { x: diver.x - diver.flipScale * 8, y: diver.y - 2 },
+      bankScreen,
+      30,
+      (kind) => {
+        playTransferTone(kind);
+        window.GalleonStorage.saveState(storage, harvest);
+      }
+    );
+    return amt > 0;
   }
 
   function onMechEvent(action) {
@@ -1513,6 +1591,11 @@
       window.GalleonMechanisms.drawRiggingAndBallast(ctx, mech, t, nearest);
     }
 
+    // Shipboard brass-and-glass thermopile accumulator capacitor banks
+    if (window.GalleonStorage) {
+      window.GalleonStorage.drawBanks(ctx, storage, t, state.interiorAlpha);
+    }
+
     // Crisp rim highlight along upper hull sheer line
     ctx.strokeStyle =
       sonarBoost > 0
@@ -2225,6 +2308,32 @@
       }
     }
 
+    // Update shipboard accumulator storage banks & autosave to localStorage
+    if (window.GalleonStorage) {
+      window.GalleonStorage.update(storage, dt, {
+        diver,
+        harvest,
+        equilibrium: mech ? mech.equilibrium : 0,
+        tf: tfShip,
+        screenToShip,
+        onAllFull: playFullChargeChime,
+      });
+
+      const bStern = window.GalleonStorage.getBank(storage, "stern");
+      const bMain = window.GalleonStorage.getBank(storage, "main");
+      const bBow = window.GalleonStorage.getBank(storage, "bow");
+      if (bankBarStern && bStern) bankBarStern.style.height = `${Math.round(bStern.level)}%`;
+      if (bankBarMain && bMain) bankBarMain.style.height = `${Math.round(bMain.level)}%`;
+      if (bankBarBow && bBow) bankBarBow.style.height = `${Math.round(bBow.level)}%`;
+      if (bankTotalEl) {
+        const txt = storage.allFull
+          ? "FULL"
+          : `${Math.round(storage.totalStored)}/${storage.totalCapacity}`;
+        if (bankTotalEl.textContent !== txt) bankTotalEl.textContent = txt;
+        bankTotalEl.classList.toggle("is-full", storage.allFull);
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2414,6 +2523,9 @@
     if (window.GalleonHarvest) {
       window.GalleonHarvest.draw(ctx, harvest, t, { diver });
     }
+    if (window.GalleonStorage) {
+      window.GalleonStorage.drawEffects(ctx, storage);
+    }
     drawKelpCluster(entities.kelpFront, t, 1.0);
     drawBubblesAndSnow(t);
     drawSearchlightAndSonar();
@@ -2485,6 +2597,19 @@
         onMechEvent
       );
       if (hit) return;
+
+      // Allow left-clicking directly on any shipboard capacitor bank to store/draw
+      if (window.GalleonStorage) {
+        const bank = window.GalleonStorage.getNearestBank(storage, clickLocal.x, clickLocal.y, 28);
+        if (bank) {
+          if (harvest.stored >= 12 && bank.level < bank.max - 1) {
+            doBankStore(bank);
+          } else {
+            doBankDraw(bank);
+          }
+          return;
+        }
+      }
     }
 
     // Allow left-clicking directly on any cooling ember to stoke & nudge it
@@ -2602,6 +2727,18 @@
   if (btnDischarge) {
     btnDischarge.addEventListener("click", () => {
       fireThermalDischarge();
+    });
+  }
+
+  if (btnBankStore) {
+    btnBankStore.addEventListener("click", () => {
+      doBankStore();
+    });
+  }
+
+  if (btnBankDraw) {
+    btnBankDraw.addEventListener("click", () => {
+      doBankDraw();
     });
   }
 
@@ -2735,6 +2872,10 @@
       if (btnThermal) btnThermal.click();
     } else if (k === "x") {
       fireThermalDischarge();
+    } else if (k === "g") {
+      doBankStore();
+    } else if (k === "v") {
+      doBankDraw();
     } else if (k === "r") {
       state.navTargetDeckId = null;
       window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);

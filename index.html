@@ -10,6 +10,7 @@
   <script src="thermal.js" defer></script>
   <script src="sensor.js" defer></script>
   <script src="harvest.js" defer></script>
+  <script src="storage.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -62,6 +63,17 @@
       <button class="ballast-btn" id="btn-harvest" type="button" aria-pressed="false" title="Toggle auto-harvest siphon (hold Q)">Harvest</button>
       <button class="ballast-btn" id="btn-discharge" type="button" title="Discharge stored heat shockwave (X)">Pulse</button>
     </div>
+    <div class="ballast-strip storage-strip" role="group" aria-label="Shipboard thermopile energy storage banks">
+      <span class="ballast-label">BANK</span>
+      <div class="bank-mini-bars" aria-hidden="true" title="Stern · Main · Bow capacitor banks">
+        <span class="bank-mini"><i id="bank-bar-stern"></i></span>
+        <span class="bank-mini"><i id="bank-bar-main"></i></span>
+        <span class="bank-mini"><i id="bank-bar-bow"></i></span>
+      </div>
+      <span class="trim-readout storage-readout" id="bank-total" title="Total shipboard stored reserve">75/300</span>
+      <button class="ballast-btn" id="btn-bank-store" type="button" title="Deposit cell charge to bank (G)">Store</button>
+      <button class="ballast-btn" id="btn-bank-draw" type="button" title="Draw stored charge into cell (V)">Draw</button>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -103,6 +115,7 @@
       <dt>E near valve</dt><dd>Toggle ballast winch</dd>
       <dt>Click / E ember</dt><dd>Stoke &amp; nudge ember</dd>
       <dt>Hold Q / X</dt><dd>Harvest heat · Discharge</dd>
+      <dt>G / V near bank</dt><dd>Store · Draw reserve</dd>
       <dt>F / L / C / T / R</dt><dd>Beam · Lantern · Decks · Thermal · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>
