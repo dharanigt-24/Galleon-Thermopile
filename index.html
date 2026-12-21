@@ -19,6 +19,7 @@
   <script src="horror.js" defer></script>
   <script src="progress.js" defer></script>
   <script src="levels.js" defer></script>
+  <script src="screens.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -175,6 +176,9 @@
     <button id="btn-sonar" class="ctrl" type="button" title="Emit sonar ping (Space)">
       Sonar
     </button>
+    <button id="btn-pause" class="ctrl ctrl-icon" type="button" aria-label="Pause dive" title="Pause dive (Esc)">
+      ‖
+    </button>
     <button id="btn-help" class="ctrl ctrl-icon" type="button" aria-expanded="false" aria-controls="hud-legend" title="Controls legend (?)">
       ?
     </button>
@@ -205,6 +209,7 @@
       <dt>O</dt><dd>Visibility: Moody · Abyss · Clear</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>
+      <dt>Esc</dt><dd>Pause / Resume dive</dd>
     </dl>
   </section>
 
@@ -227,5 +232,16 @@
     <button class="anim-btn" data-anim="dash" type="button" aria-pressed="false">Boost</button>
     <button class="anim-btn" id="btn-slowmo" type="button" aria-pressed="false" title="Toggle slow motion">0.4×</button>
   </aside>
+  <!-- Pause / Restart / Victory / Failure overlay modal -->
+  <div class="screen-overlay hidden" id="screen-overlay" role="dialog" aria-modal="true" aria-labelledby="scr-title">
+    <div class="screen-card">
+      <p class="scr-kicker" id="scr-kicker">ABYSSAL WRECK</p>
+      <h2 class="scr-title" id="scr-title">Dive Paused</h2>
+      <p class="scr-desc" id="scr-desc"></p>
+      <div class="scr-stats" id="scr-stats"></div>
+      <div class="scr-levels hidden" id="scr-levels"></div>
+      <div class="scr-actions" id="scr-actions"></div>
+    </div>
+  </div>
 </body>
 </html>

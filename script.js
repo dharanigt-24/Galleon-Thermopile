@@ -17,6 +17,7 @@
   const btnAudio = document.getElementById("btn-audio");
   const btnSonar = document.getElementById("btn-sonar");
   const btnHide = document.getElementById("btn-hide");
+  const btnPause = document.getElementById("btn-pause");
   const btnHelp = document.getElementById("btn-help");
   const hudLegend = document.getElementById("hud-legend");
   const btnShowHud = document.getElementById("btn-show-hud");
@@ -145,6 +146,8 @@
   const horror = window.GalleonHorror.createState();
   const progress = window.GalleonProgress.createState();
   const levels = window.GalleonLevels.createState();
+  const screens = window.GalleonScreens.createState();
+  let screenUI = null;
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -2270,6 +2273,9 @@
 
   // Simulation update
   function update(dt) {
+    if (window.GalleonScreens && window.GalleonScreens.isFrozen(screens)) {
+      return 0;
+    }
     const motion = prefersReducedMotion ? 0.25 : 1;
     state.time += dt * motion;
 
@@ -2734,6 +2740,25 @@
         if (btnNextLevel) {
           btnNextLevel.classList.toggle("hidden", levels.currentIndex >= levels.levels.length - 1);
         }
+        if (screenUI && !screens.victoryDismissed && screens.mode === "playing") {
+          playFullChargeChime();
+          screenUI.show("victory", getScreenSnap());
+        }
+      }
+      if (
+        water &&
+        water.level >= 0.995 &&
+        !water.paused &&
+        screenUI &&
+        !screens.failureTriggered &&
+        screens.mode === "playing"
+      ) {
+        screens.failureTriggered = true;
+        if (state.audioEnabled) playWoodCreak();
+        if (window.GalleonHorror) {
+          window.GalleonHorror.triggerSurgeScare(horror, audio.ctx, audio.master, state.audioEnabled);
+        }
+        screenUI.show("failure", getScreenSnap());
       }
     }
 
@@ -3285,10 +3310,42 @@
       btnFog.classList.toggle("active", lvl.fogMode !== "clear");
     }
     if (btnNextLevel) btnNextLevel.classList.add("hidden");
+    if (screenUI) screenUI.resetFlags();
     syncLevelButtons();
     syncBallastButtons();
     syncAnimButtons("auto");
     playFullChargeChime();
+  }
+
+  function getScreenSnap() {
+    return {
+      level: levels.current,
+      levels,
+      progress,
+      water,
+      audioEnabled: state.audioEnabled,
+    };
+  }
+
+  screenUI = window.GalleonScreens.initDOM(screens, {
+    onRestart: () => loadShipLevel(levels.currentIndex),
+    onSelectLevel: (idx) => loadShipLevel(idx),
+    onNextLevel: () => {
+      if (levels.currentIndex < levels.levels.length - 1) {
+        loadShipLevel(levels.currentIndex + 1);
+      }
+    },
+    onToggleAudio: () => btnAudio.click(),
+  });
+
+  if (btnPause) {
+    btnPause.addEventListener("click", () => {
+      if (screens.mode === "playing") {
+        screenUI.show("paused", getScreenSnap());
+      } else if (screens.mode === "paused" || screens.mode === "restart") {
+        screenUI.hide();
+      }
+    });
   }
 
   for (const btn of levelButtons) {
@@ -3315,7 +3372,11 @@
 
   if (btnRunReset) {
     btnRunReset.addEventListener("click", () => {
-      loadShipLevel(levels.currentIndex);
+      if (screenUI) {
+        screenUI.show("restart", getScreenSnap());
+      } else {
+        loadShipLevel(levels.currentIndex);
+      }
     });
   }
 
@@ -3436,6 +3497,18 @@
   }
 
   window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && screenUI) {
+      e.preventDefault();
+      if (screens.mode === "playing") {
+        screenUI.show("paused", getScreenSnap());
+      } else if (screens.mode === "paused" || screens.mode === "restart") {
+        screenUI.hide();
+      }
+      return;
+    }
+    if (window.GalleonScreens && window.GalleonScreens.isFrozen(screens)) {
+      return;
+    }
     handleKeyChange(e, true);
     if (e.repeat) return;
     const k = e.key.toLowerCase();
