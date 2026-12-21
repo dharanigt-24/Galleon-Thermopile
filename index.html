@@ -15,6 +15,7 @@
   <script src="water.js" defer></script>
   <script src="levers.js" defer></script>
   <script src="obstacles.js" defer></script>
+  <script src="lighting.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -130,6 +131,9 @@
     <button id="btn-thermal" class="ctrl" type="button" aria-pressed="false" title="Toggle heat-gradient thermal scan (T)">
       <span class="dot dot-amber"></span>Thermal
     </button>
+    <button id="btn-fog" class="ctrl active" type="button" title="Cycle atmospheric visibility (O): Moody · Abyss · Clear">
+      <span class="dot"></span>Fog: Moody
+    </button>
     <button id="btn-sonar" class="ctrl" type="button" title="Emit sonar ping (Space)">
       Sonar
     </button>
@@ -160,6 +164,7 @@
       <dt>Gun / Hold deck</dt><dd>Dodge shifting cannon ballast</dd>
       <dt>B</dt><dd>Toggle collision boxes</dd>
       <dt>F / L / C / T / R</dt><dd>Beam · Lantern · Decks · Thermal · Reset</dd>
+      <dt>O</dt><dd>Visibility: Moody · Abyss · Clear</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>
     </dl>

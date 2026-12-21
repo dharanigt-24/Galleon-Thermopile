@@ -13,6 +13,7 @@
   const btnLantern = document.getElementById("btn-lantern");
   const btnCutaway = document.getElementById("btn-cutaway");
   const btnThermal = document.getElementById("btn-thermal");
+  const btnFog = document.getElementById("btn-fog");
   const btnAudio = document.getElementById("btn-audio");
   const btnSonar = document.getElementById("btn-sonar");
   const btnHide = document.getElementById("btn-hide");
@@ -124,6 +125,7 @@
   const water = window.GalleonWater.createState();
   const levers = window.GalleonLevers.createState();
   const obstacles = window.GalleonObstacles.createState();
+  const lighting = window.GalleonLighting.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -2832,6 +2834,29 @@
     drawKelpCluster(entities.kelpFront, t, 1.0);
     drawBubblesAndSnow(t);
     drawSearchlightAndSonar();
+    if (window.GalleonLighting) {
+      window.GalleonLighting.draw(ctx, lighting, t, {
+        width: state.width,
+        height: state.height,
+        tf: getShipTransform(),
+        diver,
+        lightEnabled: state.lightEnabled,
+        lanternEnabled: state.lanternEnabled,
+        thermal,
+        mech,
+        storage,
+        water,
+        sensor,
+        harvest,
+        sonarPulses: state.sonarPulses,
+        shipToScreen,
+        getSeabedY,
+        parallaxX: state.parallaxX,
+        interiorAlpha: state.interiorAlpha,
+        mouseX: state.mouseX,
+        mouseY: state.mouseY,
+      });
+    }
     if (window.GalleonSensor) {
       window.GalleonSensor.draw(ctx, sensor, t, {
         width: state.width,
@@ -3030,6 +3055,19 @@
     });
   }
 
+  if (btnFog) {
+    const fogLabels = { moody: "Fog: Moody", abyss: "Fog: Abyss", clear: "Fog: Clear" };
+    btnFog.addEventListener("click", () => {
+      const mode = window.GalleonLighting.cycleMode(lighting);
+      const dot = btnFog.querySelector(".dot");
+      if (btnFog.lastChild) {
+        btnFog.lastChild.textContent = fogLabels[mode] || "Fog: Moody";
+      }
+      btnFog.classList.toggle("active", mode !== "clear");
+      if (dot) dot.style.opacity = mode === "clear" ? "0.45" : "1";
+    });
+  }
+
   if (btnStoke) {
     btnStoke.addEventListener("click", () => {
       window.GalleonThermal.stokeAll(thermal);
@@ -3222,6 +3260,8 @@
       if (btnCutaway) btnCutaway.click();
     } else if (k === "t") {
       if (btnThermal) btnThermal.click();
+    } else if (k === "o") {
+      if (btnFog) btnFog.click();
     } else if (k === "x") {
       fireThermalDischarge();
     } else if (k === "g") {
