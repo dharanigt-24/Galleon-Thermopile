@@ -749,6 +749,27 @@ body {
   color: #ff8266;
 }
 
+.flood-timer {
+  min-width: 34px;
+  text-align: center;
+  font-size: 0.58rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.05em;
+  color: rgba(154, 212, 224, 0.72);
+  padding-right: 4px;
+  border-right: 1px solid rgba(118, 178, 196, 0.2);
+}
+
+.flood-timer.is-soon {
+  color: #ffbe66;
+}
+
+.flood-timer.is-surge {
+  color: #ff8266;
+  text-shadow: 0 0 8px rgba(255, 130, 102, 0.7);
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;

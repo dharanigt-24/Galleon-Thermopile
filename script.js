@@ -43,6 +43,7 @@
   const doorButtons = Array.from(document.querySelectorAll(".door-btn[data-door]"));
   const floodFillEl = document.getElementById("flood-fill");
   const floodPctEl = document.getElementById("flood-pct");
+  const floodTimerEl = document.getElementById("flood-timer");
   const btnFloodPause = document.getElementById("btn-flood-pause");
   const btnFloodPump = document.getElementById("btn-flood-pump");
   const playerStateEl = document.getElementById("player-state");
@@ -2436,6 +2437,7 @@
     // Update rising water-level flood mechanics & bilge pumping
     if (window.GalleonWater) {
       window.GalleonWater.update(water, dt, state.time, {
+        width: state.width,
         height: state.height,
         tf: tfShip,
         diver,
@@ -2444,6 +2446,10 @@
         harvest,
         storage,
         equilibrium: mech ? mech.equilibrium : 0,
+        onSurge: () => {
+          state.cameraShake = Math.max(state.cameraShake, 0.36);
+          playSurgeThump();
+        },
       });
       if (floodFillEl && floodPctEl) {
         const pct = Math.round(water.level * 100);
@@ -2456,6 +2462,19 @@
         if (floodPctEl.textContent !== fTxt) floodPctEl.textContent = fTxt;
         floodPctEl.classList.toggle("is-high", isHigh);
         floodPctEl.classList.toggle("is-critical", isCrit);
+      }
+      if (floodTimerEl) {
+        const secs = Math.max(1, Math.ceil(water.surgeTimer));
+        const txt = water.surgeFlash > 0.35
+          ? "SURGE!"
+          : water.paused
+          ? "HOLD"
+          : water.targetLevel >= 1
+          ? "MAX"
+          : `+${secs}s`;
+        if (floodTimerEl.textContent !== txt) floodTimerEl.textContent = txt;
+        floodTimerEl.classList.toggle("is-soon", !water.paused && water.targetLevel < 1 && secs <= 3 && water.surgeFlash <= 0.35);
+        floodTimerEl.classList.toggle("is-surge", water.surgeFlash > 0.35);
       }
       if (btnFloodPump) {
         btnFloodPump.classList.toggle("active", water.pumping);

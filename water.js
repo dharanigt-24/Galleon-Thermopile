@@ -13,13 +13,17 @@
  *   - Crossing the meniscus crest spawns delicate surface splash ripples.
  */
 window.GalleonWater = (() => {
-  const BASE_RISE_RATE = 0.014; // ~70s from 0% to 100% unsealed & unpumped
+  const SURGE_INTERVAL = 10.0; // seconds between rising water-level steps
+  const SURGE_STEP = 0.12; // +12% water level per 10s surge (reduced by sealed doors)
   const PUMP_DRAIN_RATE = 0.085;
   const PUMP_ENERGY_COST = 10; // Wh / sec from diver CELL or banks
 
   function createState() {
     return {
       level: 0.22, // starts visibly lapping inside lower Cargo Hold bilge
+      targetLevel: 0.22,
+      surgeTimer: SURGE_INTERVAL,
+      surgeFlash: 0, // > 0 briefly right after each 10s surge triggers
       targetWaveAmp: 1.0,
       paused: false,
       pumping: false,
@@ -50,7 +54,11 @@ window.GalleonWater = (() => {
   }
 
   function waveOffset(x, t, ws) {
-    const amp = (ws.pumping ? 1.55 : ws.stage === "critical" ? 1.35 : 1.0) * ws.targetWaveAmp;
+    const surgeAmp = 1 + ws.surgeFlash * 1.1;
+    const amp =
+      (ws.pumping ? 1.55 : ws.stage === "critical" ? 1.35 : 1.0) *
+      ws.targetWaveAmp *
+      surgeAmp;
     return (
       Math.sin(x * 0.014 + t * 1.65) * 4.5 * amp +
       Math.sin(x * 0.031 - t * 2.25) * 2.2 * amp +
@@ -95,37 +103,63 @@ window.GalleonWater = (() => {
   }
 
   function update(ws, dt, t, env) {
-    const { height, tf, diver, doors, thermal, harvest, storage, equilibrium } = env;
+    const { width, height, tf, diver, doors, thermal, harvest, storage, equilibrium, onSurge } = env;
 
-    // 1. Sealed bulkhead doors slow flood entry significantly
+    // 1. Sealed bulkhead doors reduce the magnitude of each 10s surge step
     let sealedCount = 0;
     if (doors && Array.isArray(doors.doors)) {
       for (const d of doors.doors) {
         if (d.openProgress < 0.35) sealedCount += 1;
       }
     }
-    const doorFactor = Math.max(0.28, 1 - sealedCount * 0.24);
+    const doorFactor = Math.max(0.5, 1 - sealedCount * 0.16);
 
-    // 2. Compute net flood rate (rise vs equilibrium bilge pump vs active pump)
-    let rate = ws.paused ? 0 : BASE_RISE_RATE * doorFactor;
+    // 2. Discrete 10-second flood surge timer
+    ws.surgeFlash = Math.max(0, ws.surgeFlash - dt * 0.9);
+    if (!ws.paused && ws.targetLevel < 1) {
+      ws.surgeTimer -= dt;
+      if (ws.surgeTimer <= 0) {
+        ws.surgeTimer = SURGE_INTERVAL;
+        const step = SURGE_STEP * doorFactor;
+        ws.targetLevel = Math.min(1, ws.targetLevel + step);
+        ws.surgeFlash = 1.0;
+
+        // Spawn surge wave ripples across waterline
+        for (let i = 0; i < 5; i++) {
+          spawnRipple(ws, width * (0.14 + i * 0.18 + (Math.random() - 0.5) * 0.06));
+        }
+        if (typeof onSurge === "function") onSurge(ws.targetLevel, step);
+      }
+    } else if (ws.targetLevel >= 1) {
+      ws.surgeTimer = SURGE_INTERVAL;
+    }
+
+    // 3. Equilibrium passive bilge pump & active player pump [P]
+    let drainRate = 0;
     if (equilibrium > 0.5) {
-      // Equilibrium passively pumps down gently
-      rate -= 0.022 * equilibrium;
+      drainRate += 0.008 * equilibrium;
     }
 
     let actuallyPumping = false;
-    if (ws.pumping && ws.level > 0.01) {
+    if (ws.pumping && ws.targetLevel > 0.01) {
       const paid = drainPumpEnergy(dt, harvest, storage);
       if (paid) {
-        rate -= PUMP_DRAIN_RATE;
+        drainRate += PUMP_DRAIN_RATE;
         actuallyPumping = true;
       } else {
         ws.pumping = false;
       }
     }
 
-    ws.netRate = rate;
-    ws.level = Math.max(0, Math.min(1, ws.level + rate * dt));
+    if (drainRate > 0) {
+      ws.targetLevel = Math.max(0, ws.targetLevel - drainRate * dt);
+    }
+
+    // Smoothly animate live waterline toward targetLevel
+    const prevLevel = ws.level;
+    ws.level += (ws.targetLevel - ws.level) * (1 - Math.exp(-dt * 2.8));
+    ws.level = Math.max(0, Math.min(1, ws.level));
+    ws.netRate = dt > 0.0001 ? (ws.level - prevLevel) / dt : 0;
     ws.surfaceY = getSurfaceY(ws, tf, height);
 
     if (ws.level < 0.28) ws.stage = "hold";
