@@ -17,6 +17,7 @@
   <script src="obstacles.js" defer></script>
   <script src="lighting.js" defer></script>
   <script src="horror.js" defer></script>
+  <script src="progress.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -32,6 +33,31 @@
     <h1>Galleon</h1>
     <p class="hud-hint">WASD swim · Shift boost · C cutaway · Click sonar</p>
   </header>
+
+  <!-- Compact survival timer & wreck recovery progress HUD -->
+  <section class="hud hud-progress" id="hud-progress" aria-label="Survival timer and progress">
+    <div class="prog-top">
+      <span class="prog-label">TIME</span>
+      <span class="prog-time" id="surv-time">00:00</span>
+      <span class="prog-sep" aria-hidden="true">·</span>
+      <span class="prog-best" id="surv-best" title="Best survival time">BEST 00:00</span>
+      <span class="prog-sep" aria-hidden="true">·</span>
+      <span class="prog-pct" id="prog-pct">0%</span>
+      <button class="prog-reset" id="btn-run-reset" type="button" title="Reset survival run &amp; flood level">↺</button>
+    </div>
+    <div class="prog-track" aria-hidden="true">
+      <div class="prog-fill" id="prog-fill"></div>
+    </div>
+    <div class="prog-items">
+      <span id="prog-decks" title="Decks charted">DECK 0/5</span>
+      <span id="prog-valves" title="Rigging-ballast valves balanced">TRIM 0/3</span>
+      <span id="prog-doors" title="Auxiliary doors unsealed">DOOR 0/3</span>
+      <span id="prog-surges" title="10s flood surges survived">SURGE 0</span>
+    </div>
+  </section>
+
+  <!-- Transient milestone banner -->
+  <div class="milestone-toast hidden" id="milestone-toast" role="status" aria-live="polite"></div>
 
   <!-- Compact ship deck section navigator + rigging-ballast thermopile panel -->
   <nav class="hud hud-decks" id="hud-decks" aria-label="Ship deck sections">

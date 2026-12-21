@@ -51,6 +51,17 @@
   const condGundeckEl = document.getElementById("cond-gundeck");
   const condSternEl = document.getElementById("cond-stern");
   const leverButtons = Array.from(document.querySelectorAll(".lever-btn[data-lever]"));
+  const hudProgress = document.getElementById("hud-progress");
+  const survTimeEl = document.getElementById("surv-time");
+  const survBestEl = document.getElementById("surv-best");
+  const progPctEl = document.getElementById("prog-pct");
+  const progFillEl = document.getElementById("prog-fill");
+  const progDecksEl = document.getElementById("prog-decks");
+  const progValvesEl = document.getElementById("prog-valves");
+  const progDoorsEl = document.getElementById("prog-doors");
+  const progSurgesEl = document.getElementById("prog-surges");
+  const milestoneToastEl = document.getElementById("milestone-toast");
+  const btnRunReset = document.getElementById("btn-run-reset");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -127,6 +138,7 @@
   const obstacles = window.GalleonObstacles.createState();
   const lighting = window.GalleonLighting.createState();
   const horror = window.GalleonHorror.createState();
+  const progress = window.GalleonProgress.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -2545,6 +2557,9 @@
           if (window.GalleonHorror) {
             window.GalleonHorror.triggerSurgeScare(horror, audio.ctx, audio.master, state.audioEnabled);
           }
+          if (window.GalleonProgress) {
+            window.GalleonProgress.recordSurge(progress);
+          }
         },
         onDeckFlooded: () => {
           state.cameraShake = Math.max(state.cameraShake, 0.28);
@@ -2649,6 +2664,59 @@
         audioCtx: audio.ctx,
         audioMaster: audio.master,
       });
+    }
+
+    // Update live survival timer & wreck recovery progress HUD
+    if (window.GalleonProgress) {
+      window.GalleonProgress.update(progress, dt, {
+        activeDeckId: state.activeDeckId,
+        mech,
+        doors,
+        storage,
+        water,
+        onMilestone: () => playFullChargeChime(),
+      });
+
+      if (survTimeEl) {
+        const tStr = window.GalleonProgress.formatTime(progress.elapsedSec);
+        if (survTimeEl.textContent !== tStr) survTimeEl.textContent = tStr;
+      }
+      if (survBestEl) {
+        const bStr = `BEST ${window.GalleonProgress.formatTime(progress.bestSec)}`;
+        if (survBestEl.textContent !== bStr) survBestEl.textContent = bStr;
+      }
+      if (progPctEl) {
+        const pStr = `${progress.overallPct}%`;
+        if (progPctEl.textContent !== pStr) progPctEl.textContent = pStr;
+        progPctEl.classList.toggle("is-complete", progress.overallPct >= 100);
+      }
+      if (progFillEl) progFillEl.style.width = `${progress.overallPct}%`;
+      if (progDecksEl) {
+        const dStr = `DECK ${progress.decksDone}/5`;
+        if (progDecksEl.textContent !== dStr) progDecksEl.textContent = dStr;
+        progDecksEl.classList.toggle("is-done", progress.decksDone >= 5);
+      }
+      if (progValvesEl) {
+        const vStr = `TRIM ${progress.valvesDone}/3`;
+        if (progValvesEl.textContent !== vStr) progValvesEl.textContent = vStr;
+        progValvesEl.classList.toggle("is-done", progress.valvesDone >= 3);
+      }
+      if (progDoorsEl) {
+        const drStr = `DOOR ${progress.doorsDone}/3`;
+        if (progDoorsEl.textContent !== drStr) progDoorsEl.textContent = drStr;
+        progDoorsEl.classList.toggle("is-done", progress.doorsDone >= 3);
+      }
+      if (progSurgesEl) {
+        const sStr = `SURGE ${progress.surgesSurvived}`;
+        if (progSurgesEl.textContent !== sStr) progSurgesEl.textContent = sStr;
+      }
+      if (milestoneToastEl) {
+        const show = progress.bannerTimer > 0 && !state.hudHidden;
+        milestoneToastEl.classList.toggle("hidden", !show);
+        if (show && milestoneToastEl.textContent !== progress.bannerText) {
+          milestoneToastEl.textContent = progress.bannerText;
+        }
+      }
     }
 
     // Update active deck zone & smoothly cross-fade cutaway hull interior
@@ -3162,6 +3230,19 @@
     });
   }
 
+  if (btnRunReset) {
+    btnRunReset.addEventListener("click", () => {
+      window.GalleonProgress.resetRun(progress);
+      water.level = 0.22;
+      water.targetLevel = 0.22;
+      water.surgeTimer = 10.0;
+      water.pumping = false;
+      state.navTargetDeckId = null;
+      window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);
+      syncAnimButtons("auto");
+    });
+  }
+
   for (const btn of ballastButtons) {
     btn.addEventListener("click", () => {
       window.GalleonMechanisms.toggle(mech, btn.dataset.ballast, onMechEvent);
@@ -3226,6 +3307,7 @@
     hudTitle.classList.toggle("hidden", state.hudHidden);
     hudControls.classList.toggle("hidden", state.hudHidden);
     if (hudDecks) hudDecks.classList.toggle("hidden", state.hudHidden);
+    if (hudProgress) hudProgress.classList.toggle("hidden", state.hudHidden);
     if (hudAnim) hudAnim.classList.toggle("hidden", state.hudHidden);
     if (hudLegend && state.hudHidden) hudLegend.classList.add("hidden");
     else if (hudLegend && state.legendOpen) hudLegend.classList.remove("hidden");
