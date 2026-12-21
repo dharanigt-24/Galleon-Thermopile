@@ -821,6 +821,49 @@ body {
   box-shadow: 0 0 7px rgba(255, 102, 72, 0.9);
 }
 
+.levers-strip {
+  border-color: rgba(154, 188, 200, 0.2);
+}
+
+.lever-btn {
+  appearance: none;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 188, 200, 0.16);
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.58rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.lever-btn:hover {
+  color: var(--ink);
+  border-color: rgba(116, 212, 230, 0.42);
+}
+
+.lever-btn.is-submerged {
+  border-style: dashed;
+  border-color: rgba(75, 196, 220, 0.44);
+}
+
+.lever-btn.active {
+  color: #e6fbff;
+  border-style: solid;
+  border-color: rgba(116, 234, 248, 0.68);
+  background: rgba(18, 66, 82, 0.58);
+  box-shadow: 0 0 9px rgba(103, 212, 230, 0.3);
+}
+
+.lever-btn:focus-visible {
+  outline: 1px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;

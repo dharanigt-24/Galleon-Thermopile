@@ -49,6 +49,7 @@
   const condHoldEl = document.getElementById("cond-hold");
   const condGundeckEl = document.getElementById("cond-gundeck");
   const condSternEl = document.getElementById("cond-stern");
+  const leverButtons = Array.from(document.querySelectorAll(".lever-btn[data-lever]"));
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -121,6 +122,7 @@
   const storage = window.GalleonStorage.createState(harvest);
   const doors = window.GalleonDoors.createState();
   const water = window.GalleonWater.createState();
+  const levers = window.GalleonLevers.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -811,6 +813,63 @@
     }
     if (action === "locked") {
       state.cameraShake = Math.max(state.cameraShake, 0.22);
+    }
+  }
+
+  function playLeverClunk(submerged, isOn) {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(isOn ? 148 : 112, now);
+    osc.frequency.exponentialRampToValueAtTime(isOn ? 78 : 54, now + 0.16);
+
+    const lp = a.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = submerged ? 220 : 620;
+
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.095, now + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.24);
+  }
+
+  function onLeverPull(lever) {
+    playLeverClunk(lever.submerged, lever.isOn);
+    state.cameraShake = Math.max(state.cameraShake, lever.submerged ? 0.34 : 0.24);
+
+    if (lever.id === "bilge-lever" && window.GalleonWater) {
+      water.pumping = lever.isOn;
+    } else if (lever.id === "manifold-lever" && window.GalleonMechanisms) {
+      const target = lever.isOn ? 1 : 0;
+      for (const s of mech.stations) {
+        if (s.target !== target) {
+          s.target = target;
+          s.swingVel += target > 0.5 ? 1.15 : -1.15;
+          s.ventTimer = 0.65;
+        }
+      }
+      syncBallastButtons();
+      playWinchClank(target > 0.5);
+    } else if (lever.id === "shunt-lever" && window.GalleonThermal) {
+      window.GalleonThermal.stokeAll(thermal);
+      if (window.GalleonHarvest) {
+        harvest.stored = Math.min(harvest.maxStored, harvest.stored + 18);
+      }
+      playEmberStoke();
+    } else if (lever.id === "bulkhead-lever" && window.GalleonDoors) {
+      const openState = !lever.isOn;
+      for (const d of doors.doors) {
+        if (d.unlocked) d.isOpen = openState;
+      }
+      playDoorTone(openState ? "open" : "close");
     }
   }
 
@@ -1683,6 +1742,11 @@
       window.GalleonDoors.drawDoors(ctx, doors, t, state.interiorAlpha, harvest);
     }
 
+    // Heavy submerged notched-quadrant control levers
+    if (window.GalleonLevers) {
+      window.GalleonLevers.drawLevers(ctx, levers, t, state.interiorAlpha);
+    }
+
     // Crisp rim highlight along upper hull sheer line
     ctx.strokeStyle =
       sonarBoost > 0
@@ -2511,6 +2575,24 @@
       }
     }
 
+    // Update submerged mechanical control levers
+    if (window.GalleonLevers) {
+      window.GalleonLevers.update(levers, dt, state.time, {
+        diver,
+        water,
+        tf: tfShip,
+        screenToShip,
+        shipToScreen,
+      });
+      for (const btn of leverButtons) {
+        const l = window.GalleonLevers.getLever(levers, btn.dataset.lever);
+        if (!l) continue;
+        btn.classList.toggle("active", l.isOn);
+        btn.classList.toggle("is-submerged", l.submerged);
+        btn.setAttribute("aria-pressed", String(l.isOn));
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2803,6 +2885,15 @@
           return;
         }
       }
+
+      // Allow left-clicking directly on any submerged control lever
+      if (window.GalleonLevers) {
+        const lv = window.GalleonLevers.getNearestLever(levers, clickLocal.x, clickLocal.y, 26);
+        if (lv) {
+          window.GalleonLevers.pull(levers, lv, onLeverPull);
+          return;
+        }
+      }
     }
 
     // Allow left-clicking directly on any cooling ember to stoke & nudge it
@@ -2956,6 +3047,13 @@
       water.pumping = !water.pumping;
       btnFloodPump.classList.toggle("active", water.pumping);
       btnFloodPump.setAttribute("aria-pressed", String(water.pumping));
+    });
+  }
+
+  for (const btn of leverButtons) {
+    btn.addEventListener("click", () => {
+      const l = window.GalleonLevers.getLever(levers, btn.dataset.lever);
+      if (l) window.GalleonLevers.pull(levers, l, onLeverPull);
     });
   }
 
@@ -3124,6 +3222,14 @@
           const nearDoor = window.GalleonDoors.getNearestDoor(doors, dLocal.x, dLocal.y, 68);
           if (nearDoor) {
             window.GalleonDoors.interactDoor(doors, nearDoor, storage, harvest, onDoorEvent);
+            return;
+          }
+        }
+        // Next priority: pull nearby submerged control lever
+        if (window.GalleonLevers) {
+          const nearLever = window.GalleonLevers.getNearestLever(levers, dLocal.x, dLocal.y, 60);
+          if (nearLever) {
+            window.GalleonLevers.pull(levers, nearLever, onLeverPull);
             return;
           }
         }

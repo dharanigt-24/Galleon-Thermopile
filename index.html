@@ -13,6 +13,7 @@
   <script src="storage.js" defer></script>
   <script src="doors.js" defer></script>
   <script src="water.js" defer></script>
+  <script src="levers.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -103,6 +104,13 @@
       <span class="cond-chip is-dry" id="cond-gundeck" title="Gun Deck flood condition"><i class="cond-dot"></i>G: DRY</span>
       <span class="cond-chip is-dry" id="cond-stern" title="Stern Cabin flood condition"><i class="cond-dot"></i>S: DRY</span>
     </div>
+    <div class="ballast-strip levers-strip" role="group" aria-label="Submerged control levers">
+      <span class="ballast-label">LEVERS</span>
+      <button class="lever-btn" data-lever="bilge-lever" type="button" aria-pressed="false" title="Cargo Hold Bilge Pump Lever">Bilge</button>
+      <button class="lever-btn" data-lever="manifold-lever" type="button" aria-pressed="false" title="Gun Deck Ballast Manifold Lever">Trim</button>
+      <button class="lever-btn" data-lever="shunt-lever" type="button" aria-pressed="false" title="Gun Deck Thermal Shunt Lever">Shunt</button>
+      <button class="lever-btn" data-lever="bulkhead-lever" type="button" aria-pressed="false" title="Stern Bulkhead Seal Lever">Seal</button>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -147,6 +155,7 @@
       <dt>G / V near bank</dt><dd>Store · Draw reserve</dd>
       <dt>E / Click door</dt><dd>Unlock &amp; cycle bulkhead</dd>
       <dt>P</dt><dd>Bilge pump (drain flood)</dd>
+      <dt>E / Click lever</dt><dd>Pull submerged control lever</dd>
       <dt>F / L / C / T / R</dt><dd>Beam · Lantern · Decks · Thermal · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>
