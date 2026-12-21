@@ -46,6 +46,9 @@
   const floodTimerEl = document.getElementById("flood-timer");
   const btnFloodPause = document.getElementById("btn-flood-pause");
   const btnFloodPump = document.getElementById("btn-flood-pump");
+  const condHoldEl = document.getElementById("cond-hold");
+  const condGundeckEl = document.getElementById("cond-gundeck");
+  const condSternEl = document.getElementById("cond-stern");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -1651,6 +1654,11 @@
       window.GalleonMechanisms.drawConduits(ctx, mech, t, state.interiorAlpha);
     }
 
+    // Per-compartment lower-deck flooding overlays & pressurized door seepage jets
+    if (window.GalleonWater && state.interiorAlpha > 0.05) {
+      window.GalleonWater.drawDeckFloodOverlays(ctx, water, t, state.interiorAlpha, doors);
+    }
+
     ctx.restore(); // end clip
 
     // Exterior weather deck props (helm wheel, capstan, cargo hatch, ship's bell, windlass)
@@ -2446,11 +2454,32 @@
         harvest,
         storage,
         equilibrium: mech ? mech.equilibrium : 0,
+        screenToShip,
         onSurge: () => {
           state.cameraShake = Math.max(state.cameraShake, 0.36);
           playSurgeThump();
         },
+        onDeckFlooded: () => {
+          state.cameraShake = Math.max(state.cameraShake, 0.28);
+          if (state.audioEnabled) playWoodCreak();
+        },
       });
+      // Sync individual lower-deck condition chips (H: Cargo Hold, G: Gun Deck, S: Stern)
+      const shortStatus = { dry: "DRY", seeping: "SEEP", flooded: "FLOOD", submerged: "SUBM" };
+      for (const [id, el, prefix] of [
+        ["hold", condHoldEl, "H"],
+        ["gundeck", condGundeckEl, "G"],
+        ["stern", condSternEl, "S"],
+      ]) {
+        if (!el || !water.decks[id]) continue;
+        const c = water.decks[id];
+        const nextText = `${prefix}: ${shortStatus[c.status] || "DRY"}`;
+        if (el.lastChild && el.lastChild.textContent !== nextText) {
+          el.lastChild.textContent = nextText;
+        }
+        el.title = `${c.label}: ${Math.round(c.fill * 100)}% (${c.status})`;
+        el.className = `cond-chip is-${c.status}`;
+      }
       if (floodFillEl && floodPctEl) {
         const pct = Math.round(water.level * 100);
         const isHigh = water.level >= 0.56 && water.level < 0.82;

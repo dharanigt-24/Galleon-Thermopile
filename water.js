@@ -38,7 +38,21 @@ window.GalleonWater = (() => {
       })),
       diverWasBelow: true,
       alertPulse: 0,
+      // Per-compartment lower-deck flooding states (0..1 local depth + status)
+      decks: {
+        hold: { id: "hold", label: "HOLD", fill: 0.42, status: "seeping", x1: -198, x2: 178, yTop: 2, yBot: 46, doorId: "hold-door" },
+        gundeck: { id: "gundeck", label: "GUN", fill: 0.0, status: "dry", x1: -224, x2: 188, yTop: -44, yBot: 2, doorId: "gundeck-door" },
+        stern: { id: "stern", label: "STERN", fill: 0.0, status: "dry", x1: -248, x2: -128, yTop: -102, yBot: -44, doorId: "stern-door" },
+      },
+      diverDeckCondition: null, // active flooded lower deck condition at diver pos
     };
+  }
+
+  function statusForFill(fill) {
+    if (fill < 0.08) return "dry";
+    if (fill < 0.4) return "seeping";
+    if (fill < 0.78) return "flooded";
+    return "submerged";
   }
 
   /**
@@ -103,7 +117,7 @@ window.GalleonWater = (() => {
   }
 
   function update(ws, dt, t, env) {
-    const { width, height, tf, diver, doors, thermal, harvest, storage, equilibrium, onSurge } = env;
+    const { width, height, tf, diver, doors, thermal, harvest, storage, equilibrium, screenToShip, onSurge, onDeckFlooded } = env;
 
     // 1. Sealed bulkhead doors reduce the magnitude of each 10s surge step
     let sealedCount = 0;
@@ -169,12 +183,70 @@ window.GalleonWater = (() => {
 
     ws.alertPulse = ws.stage === "critical" ? 0.5 + 0.5 * Math.sin(t * 5.2) : 0;
 
+    // 3b. Update individual lower-deck compartment flooding conditions
+    const ranges = {
+      hold: [0.06, 0.36],
+      gundeck: [0.28, 0.62],
+      stern: [0.54, 0.86],
+    };
+    for (const id of ["hold", "gundeck", "stern"]) {
+      const comp = ws.decks[id];
+      const [startLvl, fullLvl] = ranges[id];
+      let targetFill = Math.max(0, Math.min(1, (ws.level - startLvl) / (fullLvl - startLvl)));
+      // Sealed bulkhead doors hold back ~32% of local compartment flooding!
+      if (doors && window.GalleonDoors) {
+        const d = window.GalleonDoors.getDoor(doors, comp.doorId);
+        if (d && d.openProgress < 0.35 && targetFill > 0.12 && targetFill < 0.96) {
+          targetFill = Math.max(0.08, targetFill * 0.68);
+        }
+      }
+      const prevStatus = comp.status;
+      comp.fill += (targetFill - comp.fill) * (1 - Math.exp(-dt * 1.9));
+      comp.status = statusForFill(comp.fill);
+      if (
+        (prevStatus === "dry" || prevStatus === "seeping") &&
+        (comp.status === "flooded" || comp.status === "submerged") &&
+        typeof onDeckFlooded === "function"
+      ) {
+        onDeckFlooded(comp);
+      }
+    }
+
+    // Track if diver is currently inside a flooded lower-deck compartment
+    ws.diverDeckCondition = null;
+    if (diver && screenToShip && tf) {
+      const dl = screenToShip(diver.x, diver.y, tf);
+      for (const id of ["hold", "gundeck", "stern"]) {
+        const c = ws.decks[id];
+        if (dl.x >= c.x1 && dl.x <= c.x2 && dl.y >= c.yTop && dl.y <= c.yBot && c.fill >= 0.38) {
+          ws.diverDeckCondition = c;
+          // Slightly heavier viscous flood drag + cold pressure drain inside flooded lower decks
+          diver.vx *= Math.pow(0.985, dt * 60);
+          diver.vy *= Math.pow(0.985, dt * 60);
+          if (c.status === "submerged" && diver.energy > 0.18 && equilibrium < 0.4) {
+            diver.energy = Math.max(0.18, diver.energy - dt * 0.045);
+          }
+          break;
+        }
+      }
+    }
+
     // 3. Faster cooling of submerged ember objects + extra quench steam
     if (thermal && Array.isArray(thermal.embers)) {
       for (const em of thermal.embers) {
         const wy = getWaterYAt(ws, em.x, t);
         if (em.y > wy && em.temp > 0.05) {
-          em.temp = Math.max(0, em.temp - dt * 0.032);
+          em.temp = Math.max(0, em.temp - dt * 0.036);
+        }
+        // Extra quench penalty when ember sits inside a flooded lower-deck compartment
+        if (em.mode === "ship") {
+          for (const id of ["hold", "gundeck", "stern"]) {
+            const c = ws.decks[id];
+            if (c.fill > 0.45 && em.lx >= c.x1 && em.lx <= c.x2 && em.ly >= c.yTop && em.ly <= c.yBot) {
+              em.temp = Math.max(0, em.temp - dt * 0.028 * c.fill);
+              break;
+            }
+          }
         }
       }
     }
@@ -330,10 +402,109 @@ window.GalleonWater = (() => {
     ctx.restore();
   }
 
+  /**
+   * Renders per-compartment lower-deck flooding overlays, pressurized door
+   * seam seepage jets, and compartment status tags inside ship-local coords.
+   */
+  function drawDeckFloodOverlays(ctx, ws, t, interiorAlpha, doors) {
+    if (interiorAlpha <= 0.05) return;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, interiorAlpha * 0.95);
+
+    for (const id of ["hold", "gundeck", "stern"]) {
+      const c = ws.decks[id];
+      if (c.fill > 0.04) {
+        const h = (c.yBot - c.yTop) * c.fill;
+        const surfY = c.yBot - h;
+
+        const grad = ctx.createLinearGradient(0, surfY, 0, c.yBot);
+        if (c.status === "submerged") {
+          grad.addColorStop(0, "rgba(18, 76, 98, 0.56)");
+          grad.addColorStop(1, "rgba(4, 24, 38, 0.72)");
+        } else if (c.status === "flooded") {
+          grad.addColorStop(0, "rgba(22, 92, 114, 0.44)");
+          grad.addColorStop(1, "rgba(6, 34, 48, 0.58)");
+        } else {
+          grad.addColorStop(0, "rgba(42, 142, 166, 0.28)");
+          grad.addColorStop(1, "rgba(8, 42, 58, 0.36)");
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(c.x1, surfY, c.x2 - c.x1, h);
+
+        // Local undulating compartment meniscus shimmer
+        ctx.strokeStyle =
+          c.status === "submerged"
+            ? "rgba(255, 164, 102, 0.65)"
+            : "rgba(138, 232, 248, 0.62)";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let x = c.x1; x <= c.x2; x += 14) {
+          const wy = surfY + Math.sin(x * 0.045 + t * 2.8) * 1.8;
+          if (x === c.x1) ctx.moveTo(x, wy);
+          else ctx.lineTo(x, wy);
+        }
+        ctx.stroke();
+
+        // Pressurized diagonal seepage spray jet when a sealed door is holding back water
+        if (doors && window.GalleonDoors && c.fill > 0.22) {
+          const d = window.GalleonDoors.getDoor(doors, c.doorId);
+          if (d && d.openProgress < 0.35) {
+            ctx.save();
+            ctx.strokeStyle = "rgba(156, 236, 250, 0.52)";
+            ctx.lineWidth = 1.2;
+            ctx.setLineDash([3, 4]);
+            for (let j = -1; j <= 1; j++) {
+              const sy = d.ly + j * 7 + Math.sin(t * 9 + j) * 1.2;
+              const dir = id === "hold" ? -1 : 1;
+              ctx.beginPath();
+              ctx.moveTo(d.lx + dir * 4, sy);
+              ctx.quadraticCurveTo(
+                d.lx + dir * 18,
+                sy + 2,
+                d.lx + dir * (24 + Math.sin(t * 11 + j) * 4),
+                sy + 10
+              );
+              ctx.stroke();
+            }
+            ctx.setLineDash([]);
+            ctx.restore();
+          }
+        }
+      }
+
+      // Subtle compartment flood status tag inside cutaway
+      if (interiorAlpha > 0.38) {
+        const tag = `${c.label} · ${c.status.toUpperCase()}`;
+        const tx = (c.x1 + c.x2) * 0.5;
+        const ty = c.yTop + 10;
+        const col =
+          c.status === "submerged"
+            ? "#ff9274"
+            : c.status === "flooded"
+            ? "#f8c064"
+            : c.status === "seeping"
+            ? "#72d8ec"
+            : "rgba(148, 206, 198, 0.72)";
+        ctx.font = "600 7px system-ui, -apple-system, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillStyle = "rgba(3, 12, 20, 0.72)";
+        const tw = ctx.measureText(tag).width + 8;
+        ctx.beginPath();
+        ctx.roundRect(tx - tw * 0.5, ty - 5.5, tw, 11, 999);
+        ctx.fill();
+        ctx.fillStyle = col;
+        ctx.fillText(tag, tx, ty + 2.5);
+      }
+    }
+
+    ctx.restore();
+  }
+
   return {
     createState,
     getWaterYAt,
     update,
     draw,
+    drawDeckFloodOverlays,
   };
 })();

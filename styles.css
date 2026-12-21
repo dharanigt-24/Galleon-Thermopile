@@ -770,6 +770,57 @@ body {
   text-shadow: 0 0 8px rgba(255, 130, 102, 0.7);
 }
 
+.deck-cond-strip {
+  gap: 6px;
+  border-color: rgba(103, 212, 230, 0.16);
+}
+
+.cond-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: rgba(148, 206, 198, 0.78);
+}
+
+.cond-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #5ca89a;
+}
+
+.cond-chip.is-seeping {
+  color: #72d8ec;
+}
+
+.cond-chip.is-seeping .cond-dot {
+  background: #4bc4dc;
+  box-shadow: 0 0 6px rgba(75, 196, 220, 0.6);
+}
+
+.cond-chip.is-flooded {
+  color: #f8c064;
+}
+
+.cond-chip.is-flooded .cond-dot {
+  background: #f0a854;
+  box-shadow: 0 0 6px rgba(240, 168, 84, 0.75);
+}
+
+.cond-chip.is-submerged {
+  color: #ff8e72;
+  animation: fullCellPulse 0.65s ease-in-out infinite alternate;
+}
+
+.cond-chip.is-submerged .cond-dot {
+  background: #ff6648;
+  box-shadow: 0 0 7px rgba(255, 102, 72, 0.9);
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;

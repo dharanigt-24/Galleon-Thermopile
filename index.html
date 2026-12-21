@@ -98,6 +98,11 @@
       <button class="ballast-btn" id="btn-flood-pause" type="button" aria-pressed="false" title="Pause or resume rising flood">Pause</button>
       <button class="ballast-btn" id="btn-flood-pump" type="button" aria-pressed="false" title="Pump water out using stored energy (P)">Pump</button>
     </div>
+    <div class="ballast-strip deck-cond-strip" role="status" aria-label="Lower-deck flooding conditions">
+      <span class="cond-chip is-seeping" id="cond-hold" title="Cargo Hold flood condition"><i class="cond-dot"></i>H: SEEP</span>
+      <span class="cond-chip is-dry" id="cond-gundeck" title="Gun Deck flood condition"><i class="cond-dot"></i>G: DRY</span>
+      <span class="cond-chip is-dry" id="cond-stern" title="Stern Cabin flood condition"><i class="cond-dot"></i>S: DRY</span>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
