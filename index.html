@@ -8,6 +8,7 @@
   <script src="decks.js" defer></script>
   <script src="mechanisms.js" defer></script>
   <script src="thermal.js" defer></script>
+  <script src="sensor.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -43,6 +44,14 @@
       <span class="trim-readout thermal-readout" id="thermal-count" title="Active glowing embers / total">6/10</span>
       <button class="ballast-btn" id="btn-stoke" type="button" title="Rekindle all cooling embers">Stoke All</button>
     </div>
+    <div class="ballast-strip sensor-strip" id="sensor-strip" role="status" aria-label="Heat-gradient sensor readout">
+      <span class="ballast-label">∇T</span>
+      <span class="sensor-temp" id="sensor-temp">2.4°C</span>
+      <div class="sensor-scale" aria-hidden="true">
+        <span class="sensor-marker" id="sensor-marker"></span>
+      </div>
+      <span class="sensor-arrow" id="sensor-arrow" aria-hidden="true">→</span>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -57,6 +66,9 @@
     </button>
     <button id="btn-cutaway" class="ctrl" type="button" aria-pressed="false" title="Toggle hull cutaway interiors (C)">
       <span class="dot"></span>Deck View
+    </button>
+    <button id="btn-thermal" class="ctrl" type="button" aria-pressed="false" title="Toggle heat-gradient thermal scan (T)">
+      <span class="dot dot-amber"></span>Thermal
     </button>
     <button id="btn-sonar" class="ctrl" type="button" title="Emit sonar ping (Space)">
       Sonar
@@ -80,7 +92,7 @@
       <dt>Click / Space</dt><dd>Sonar pulse</dd>
       <dt>E near valve</dt><dd>Toggle ballast winch</dd>
       <dt>Click / E ember</dt><dd>Stoke &amp; nudge ember</dd>
-      <dt>F / L / C / R</dt><dd>Beam · Lantern · Decks · Reset</dd>
+      <dt>F / L / C / T / R</dt><dd>Beam · Lantern · Decks · Thermal · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>
     </dl>

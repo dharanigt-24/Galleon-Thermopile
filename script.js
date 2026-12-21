@@ -12,6 +12,7 @@
   const btnLight = document.getElementById("btn-light");
   const btnLantern = document.getElementById("btn-lantern");
   const btnCutaway = document.getElementById("btn-cutaway");
+  const btnThermal = document.getElementById("btn-thermal");
   const btnAudio = document.getElementById("btn-audio");
   const btnSonar = document.getElementById("btn-sonar");
   const btnHide = document.getElementById("btn-hide");
@@ -26,6 +27,9 @@
   const shipTrimEl = document.getElementById("ship-trim");
   const thermalCountEl = document.getElementById("thermal-count");
   const btnStoke = document.getElementById("btn-stoke");
+  const sensorTempEl = document.getElementById("sensor-temp");
+  const sensorMarkerEl = document.getElementById("sensor-marker");
+  const sensorArrowEl = document.getElementById("sensor-arrow");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -92,6 +96,7 @@
   );
   const mech = window.GalleonMechanisms.createState();
   const thermal = window.GalleonThermal.createState();
+  const sensor = window.GalleonSensor.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -560,6 +565,25 @@
     g.connect(audio.master);
     osc.start(now);
     osc.stop(now + 0.26);
+  }
+
+  function playThermalTick(norm) {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(540 + norm * 420, now);
+
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.022 + norm * 0.018, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.11);
   }
 
   function onMechEvent(action) {
@@ -2056,6 +2080,44 @@
       }
     }
 
+    // Update 2D heat-gradient detection sensor & thermographic field
+    if (window.GalleonSensor) {
+      window.GalleonSensor.update(sensor, dt, {
+        width: state.width,
+        height: state.height,
+        parallaxX: state.parallaxX,
+        tf: tfShip,
+        shipToScreen,
+        getSeabedY,
+        diver,
+        lanternEnabled: state.lanternEnabled,
+        thermal,
+        mech,
+        mouseX: state.mouseX,
+        mouseY: state.mouseY,
+        sonarPulses: state.sonarPulses,
+        onThermalTick: playThermalTick,
+      });
+
+      if (sensorTempEl) {
+        const tStr = `${sensor.diverTemp.toFixed(1)}°C`;
+        if (sensorTempEl.textContent !== tStr) sensorTempEl.textContent = tStr;
+        const col = window.GalleonSensor.tempToCss(sensor.diverTemp, 0.96);
+        sensorTempEl.style.color = col;
+        if (sensorMarkerEl) {
+          sensorMarkerEl.style.left = `${Math.round(
+            window.GalleonSensor.tempToNorm(sensor.diverTemp) * 100
+          )}%`;
+        }
+        if (sensorArrowEl) {
+          const deg = Math.round((sensor.gradAngle * 180) / Math.PI);
+          sensorArrowEl.style.transform = `rotate(${deg}deg)`;
+          sensorArrowEl.style.opacity = sensor.gradMag > 0.8 ? "1" : "0.28";
+          sensorArrowEl.style.color = col;
+        }
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2245,6 +2307,16 @@
     drawKelpCluster(entities.kelpFront, t, 1.0);
     drawBubblesAndSnow(t);
     drawSearchlightAndSonar();
+    if (window.GalleonSensor) {
+      window.GalleonSensor.draw(ctx, sensor, t, {
+        width: state.width,
+        height: state.height,
+        diver,
+        mouseX: state.mouseX,
+        mouseY: state.mouseY,
+        pointerActive: state.pointerActive,
+      });
+    }
     ctx.restore();
 
     requestAnimationFrame(render);
@@ -2394,6 +2466,14 @@
     });
   }
 
+  if (btnThermal) {
+    btnThermal.addEventListener("click", () => {
+      sensor.enabled = !sensor.enabled;
+      btnThermal.classList.toggle("active", sensor.enabled);
+      btnThermal.setAttribute("aria-pressed", String(sensor.enabled));
+    });
+  }
+
   if (btnStoke) {
     btnStoke.addEventListener("click", () => {
       window.GalleonThermal.stokeAll(thermal);
@@ -2525,6 +2605,8 @@
       btnLantern.click();
     } else if (k === "c") {
       if (btnCutaway) btnCutaway.click();
+    } else if (k === "t") {
+      if (btnThermal) btnThermal.click();
     } else if (k === "r") {
       state.navTargetDeckId = null;
       window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);

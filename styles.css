@@ -491,6 +491,49 @@ body {
   color: rgba(132, 176, 190, 0.72);
 }
 
+.sensor-strip {
+  border-color: rgba(103, 212, 230, 0.2);
+}
+
+.sensor-temp {
+  min-width: 44px;
+  font-size: 0.64rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: #67d4e6;
+}
+
+.sensor-scale {
+  position: relative;
+  width: 66px;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1b4280 0%, #2496b8 32%, #86ce58 56%, #f4a438 80%, #fff0c8 100%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+}
+
+.sensor-marker {
+  position: absolute;
+  top: -2px;
+  left: 0%;
+  width: 4px;
+  height: 9px;
+  border-radius: 2px;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.85);
+  transform: translateX(-50%);
+  transition: left 0.08s linear;
+}
+
+.sensor-arrow {
+  display: inline-block;
+  font-size: 0.72rem;
+  line-height: 1;
+  color: #67d4e6;
+  transition: transform 0.08s linear, color 0.16s ease;
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;
