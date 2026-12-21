@@ -7,9 +7,11 @@
   // UI elements
   const hudTitle = document.getElementById("hud-title");
   const hudControls = document.getElementById("hud-controls");
+  const hudDecks = document.getElementById("hud-decks");
   const hudAnim = document.getElementById("hud-anim");
   const btnLight = document.getElementById("btn-light");
   const btnLantern = document.getElementById("btn-lantern");
+  const btnCutaway = document.getElementById("btn-cutaway");
   const btnAudio = document.getElementById("btn-audio");
   const btnSonar = document.getElementById("btn-sonar");
   const btnHide = document.getElementById("btn-hide");
@@ -17,6 +19,9 @@
   const hudLegend = document.getElementById("hud-legend");
   const btnShowHud = document.getElementById("btn-show-hud");
   const diverDepthEl = document.getElementById("diver-depth");
+  const zoneSepEl = document.getElementById("zone-sep");
+  const deckZoneLabelEl = document.getElementById("deck-zone-label");
+  const deckButtons = Array.from(document.querySelectorAll(".deck-btn[data-deck]"));
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -34,6 +39,10 @@
     lastFrame: performance.now(),
     lightEnabled: true,
     lanternEnabled: true,
+    cutawayEnabled: false,
+    interiorAlpha: 0,
+    activeDeckId: null,
+    navTargetDeckId: null,
     audioEnabled: false,
     hudHidden: false,
     pointerActive: false,
@@ -115,6 +124,18 @@
     return {
       x: tf.cx + (lx * cos - ly * sin) * tf.scale,
       y: tf.cy + (lx * sin + ly * cos) * tf.scale,
+    };
+  }
+
+  // Convert screen coordinates into ship-local coordinates
+  function screenToShip(sx, sy, tf) {
+    const dx = (sx - tf.cx) / tf.scale;
+    const dy = (sy - tf.cy) / tf.scale;
+    const cos = Math.cos(-tf.tilt);
+    const sin = Math.sin(-tf.tilt);
+    return {
+      x: dx * cos - dy * sin,
+      y: dx * sin + dy * cos,
     };
   }
 
@@ -200,6 +221,7 @@
     const emitters = [
       { lx: 92, ly: 8, rate: 0.6 }, // hull breach
       { lx: 112, ly: 16, rate: 0.5 }, // breach edge
+      { lx: 48, ly: 18, rate: 0.7 }, // thermopile core hydrothermal vent
       { lx: -235, ly: -52, rate: 0.28 }, // stern window seam
       { lx: -16, ly: -18, rate: 0.24 }, // midship deck crack
       { lx: 222, ly: -32, rate: 0.2 }, // anchor hawsehole
@@ -1282,7 +1304,27 @@
       ctx.stroke();
     }
 
+    // Cross-section multi-deck interiors (smoothly revealed on cutaway or diver entry)
+    if (window.GalleonDecks && state.interiorAlpha > 0.015) {
+      const lampLocal = state.lightEnabled
+        ? screenToShip(state.mouseX, state.mouseY, tf)
+        : null;
+      window.GalleonDecks.drawDeckCutaway(
+        ctx,
+        t,
+        state.interiorAlpha,
+        state.activeDeckId,
+        lampLocal,
+        state.lanternEnabled
+      );
+    }
+
     ctx.restore(); // end clip
+
+    // Exterior weather deck props (helm wheel, capstan, cargo hatch, ship's bell, windlass)
+    if (window.GalleonDecks) {
+      window.GalleonDecks.drawDeckExteriorProps(ctx, t);
+    }
 
     // Crisp rim highlight along upper hull sheer line
     ctx.strokeStyle =
@@ -1360,6 +1402,12 @@
     ctx.quadraticCurveTo(282, -104, 294, -96);
     ctx.quadraticCurveTo(288, -82, 276, -80);
     ctx.stroke();
+
+    // Subtle deck section architectural labels when cutaway view is open
+    if (window.GalleonDecks && (state.cutawayEnabled || state.interiorAlpha > 0.35)) {
+      const labelAlpha = state.cutawayEnabled ? 1 : (state.interiorAlpha - 0.35) / 0.65;
+      window.GalleonDecks.drawZoneLabels(ctx, state.activeDeckId, labelAlpha, t);
+    }
 
     ctx.restore(); // end hull
     ctx.restore(); // end ship transform
@@ -1825,8 +1873,41 @@
       }
     }
 
-    // Update player diver character & animations
+    // Detect which galleon deck section the diver is exploring & handle click-to-swim waypoint
     const tfShip = getShipTransform();
+    const hasManualInput =
+      state.keys.up ||
+      state.keys.down ||
+      state.keys.left ||
+      state.keys.right ||
+      state.mouseCruise ||
+      (state.touchStick.active && state.touchStick.moved);
+
+    if (hasManualInput && state.navTargetDeckId) {
+      state.navTargetDeckId = null;
+    }
+
+    if (state.navTargetDeckId && window.GalleonDecks) {
+      const z = window.GalleonDecks.getZoneById(state.navTargetDeckId);
+      if (z) {
+        const dest = shipToScreen(z.wx, z.wy, tfShip);
+        const dx = dest.x - diver.x;
+        const dy = dest.y - diver.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 18) {
+          const mag = Math.min(1, dist / 95);
+          analogX = (dx / dist) * mag;
+          analogY = (dy / dist) * mag;
+          if (dist > 220) analogBoost = true;
+        } else {
+          state.navTargetDeckId = null;
+        }
+      } else {
+        state.navTargetDeckId = null;
+      }
+    }
+
+    // Update player diver character & animations
     window.GalleonPlayer.update(
       diver,
       {
@@ -1845,6 +1926,26 @@
       },
       dt
     );
+
+    // Update active deck zone & smoothly cross-fade cutaway hull interior
+    if (window.GalleonDecks) {
+      const diverLocal = screenToShip(diver.x, diver.y, tfShip);
+      const zone = window.GalleonDecks.getZoneAt(diverLocal.x, diverLocal.y);
+      const nextId = zone ? zone.id : null;
+      if (nextId !== state.activeDeckId) {
+        state.activeDeckId = nextId;
+        for (const btn of deckButtons) {
+          btn.classList.toggle("active", btn.dataset.deck === nextId);
+        }
+        if (deckZoneLabelEl && zoneSepEl) {
+          deckZoneLabelEl.textContent = zone ? zone.label.toUpperCase() : "";
+          zoneSepEl.classList.toggle("hidden", !zone);
+        }
+      }
+      const wantsInterior = state.cutawayEnabled || Boolean(zone && zone.interior);
+      const targetAlpha = wantsInterior ? 1 : 0;
+      state.interiorAlpha += (targetAlpha - state.interiorAlpha) * (1 - Math.exp(-dt * 4.2));
+    }
 
     // Blend diver world position gently into wreck parallax for expansive 3D feel
     const diverPx = (diver.x / state.width - 0.5) * 2;
@@ -2123,6 +2224,39 @@
     btnLantern.setAttribute("aria-pressed", String(state.lanternEnabled));
   });
 
+  if (btnCutaway) {
+    btnCutaway.addEventListener("click", () => {
+      state.cutawayEnabled = !state.cutawayEnabled;
+      btnCutaway.classList.toggle("active", state.cutawayEnabled);
+      btnCutaway.setAttribute("aria-pressed", String(state.cutawayEnabled));
+    });
+  }
+
+  for (const btn of deckButtons) {
+    btn.addEventListener("click", () => {
+      const deckId = btn.dataset.deck;
+      const z = window.GalleonDecks && window.GalleonDecks.getZoneById(deckId);
+      if (!z) return;
+      diver.previewMode = "auto";
+      syncAnimButtons("auto");
+      state.navTargetDeckId = deckId;
+      // Gently pulse deck interior visibility when selecting an interior room
+      if (z.interior && !state.cutawayEnabled) {
+        state.interiorAlpha = Math.max(state.interiorAlpha, 0.25);
+      }
+      // Subtle sonar cue on arriving deck jump
+      const tf = getShipTransform();
+      const dest = shipToScreen(z.wx, z.wy, tf);
+      state.sonarPulses.push({
+        x: dest.x,
+        y: dest.y,
+        radius: 8,
+        maxRadius: 150,
+        alpha: 0.55,
+      });
+    });
+  }
+
   btnAudio.addEventListener("click", () => {
     state.audioEnabled = !state.audioEnabled;
     btnAudio.classList.toggle("active", state.audioEnabled);
@@ -2155,6 +2289,7 @@
     state.hudHidden = typeof hide === "boolean" ? hide : !state.hudHidden;
     hudTitle.classList.toggle("hidden", state.hudHidden);
     hudControls.classList.toggle("hidden", state.hudHidden);
+    if (hudDecks) hudDecks.classList.toggle("hidden", state.hudHidden);
     if (hudAnim) hudAnim.classList.toggle("hidden", state.hudHidden);
     if (hudLegend && state.hudHidden) hudLegend.classList.add("hidden");
     else if (hudLegend && state.legendOpen) hudLegend.classList.remove("hidden");
@@ -2213,7 +2348,10 @@
       btnLight.click();
     } else if (k === "l") {
       btnLantern.click();
+    } else if (k === "c") {
+      if (btnCutaway) btnCutaway.click();
     } else if (k === "r") {
+      state.navTargetDeckId = null;
       window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);
       syncAnimButtons("auto");
     } else if (k === "?" || k === "/") {
