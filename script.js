@@ -123,6 +123,7 @@
   const doors = window.GalleonDoors.createState();
   const water = window.GalleonWater.createState();
   const levers = window.GalleonLevers.createState();
+  const obstacles = window.GalleonObstacles.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -674,6 +675,10 @@
       onDischarge: (power) => {
         state.cameraShake = Math.max(state.cameraShake, 0.78 * power + 0.25);
         playDischargeBoom(power);
+        if (window.GalleonObstacles) {
+          const local = screenToShip(diver.x, diver.y, getShipTransform());
+          window.GalleonObstacles.impulseNearby(obstacles, local.x, local.y, 240, 110 * power);
+        }
       },
     });
     return ok;
@@ -906,6 +911,10 @@
     }
     if (window.GalleonThermal) {
       window.GalleonThermal.impulseNearby(thermal, x, y, 220);
+    }
+    if (window.GalleonObstacles) {
+      const local = screenToShip(x, y, getShipTransform());
+      window.GalleonObstacles.impulseNearby(obstacles, local.x, local.y, 190, 56);
     }
     playSonarPing();
   }
@@ -1747,6 +1756,11 @@
       window.GalleonLevers.drawLevers(ctx, levers, t, state.interiorAlpha);
     }
 
+    // Shifting runaway cannons & loose iron ballast blocks across Gun Deck & Hold
+    if (window.GalleonObstacles) {
+      window.GalleonObstacles.drawObstacles(ctx, obstacles, t, state.interiorAlpha);
+    }
+
     // Crisp rim highlight along upper hull sheer line
     ctx.strokeStyle =
       sonarBoost > 0
@@ -2522,6 +2536,9 @@
         onSurge: () => {
           state.cameraShake = Math.max(state.cameraShake, 0.36);
           playSurgeThump();
+          if (window.GalleonObstacles) {
+            window.GalleonObstacles.applySurgeRocking(obstacles, 1.0);
+          }
         },
         onDeckFlooded: () => {
           state.cameraShake = Math.max(state.cameraShake, 0.28);
@@ -2591,6 +2608,21 @@
         btn.classList.toggle("is-submerged", l.submerged);
         btn.setAttribute("aria-pressed", String(l.isOn));
       }
+    }
+
+    // Update shifting cannon & loose iron ballast obstacles
+    if (window.GalleonObstacles) {
+      window.GalleonObstacles.update(obstacles, dt, state.time, {
+        tf: tfShip,
+        diver,
+        doors,
+        water,
+        screenToShip,
+        onImpact: (intensity) => {
+          state.cameraShake = Math.max(state.cameraShake, 0.16 + intensity * 0.28);
+          playLeverClunk(true, intensity > 0.5);
+        },
+      });
     }
 
     // Update active deck zone & smoothly cross-fade cutaway hull interior
