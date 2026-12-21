@@ -22,6 +22,8 @@
   const zoneSepEl = document.getElementById("zone-sep");
   const deckZoneLabelEl = document.getElementById("deck-zone-label");
   const deckButtons = Array.from(document.querySelectorAll(".deck-btn[data-deck]"));
+  const ballastButtons = Array.from(document.querySelectorAll(".ballast-btn[data-ballast]"));
+  const shipTrimEl = document.getElementById("ship-trim");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -86,6 +88,7 @@
     window.innerWidth * 0.28,
     window.innerHeight * 0.5
   );
+  const mech = window.GalleonMechanisms.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -112,8 +115,10 @@
     const scale = Math.max(0.44, Math.min(width / 1180, height / 670));
     const seabedBaseY = height * 0.84 - parallaxY * 6;
     const cx = width * 0.49 - parallaxX * 16;
-    const cy = seabedBaseY - 46 * scale;
-    const tilt = 0.125; // ~7.2 deg bow-down settling into seabed
+    const lift = mech ? mech.liftOffset : 0;
+    const tiltOff = mech ? mech.tiltOffset : 0;
+    const cy = seabedBaseY - (46 - lift) * scale;
+    const tilt = 0.125 + tiltOff; // ~7.2 deg bow-down -> shifts toward ~1.2 deg under ballast trim
     return { cx, cy, scale, tilt, seabedBaseY };
   }
 
@@ -509,6 +514,48 @@
     osc.stop(now + 0.36);
   }
 
+  function playWinchClank(engaged) {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(engaged ? 68 : 96, now);
+    osc.frequency.exponentialRampToValueAtTime(engaged ? 104 : 52, now + 0.55);
+
+    const lp = a.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(280, now);
+
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.09, now + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.72);
+
+    osc.connect(lp);
+    lp.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.75);
+  }
+
+  function onMechEvent(action) {
+    state.cameraShake = Math.max(state.cameraShake, 0.42);
+    playWinchClank(action === "engage");
+    syncBallastButtons();
+  }
+
+  function syncBallastButtons() {
+    for (const btn of ballastButtons) {
+      const s = window.GalleonMechanisms.getStation(mech, btn.dataset.ballast);
+      if (!s) continue;
+      const active = s.target > 0.5;
+      btn.classList.toggle("active", active);
+      btn.classList.toggle("is-balanced", active && mech.isBalanced);
+      btn.setAttribute("aria-pressed", String(active));
+    }
+  }
+
   function triggerSonar(x, y) {
     state.sonarPulses.push({
       x,
@@ -518,6 +565,11 @@
       alpha: 0.85,
     });
     window.GalleonPlayer.triggerSonar(diver);
+    // Gently push nearby suspended ballast counterweights into pendulum sway
+    if (window.GalleonMechanisms) {
+      const local = screenToShip(x, y, getShipTransform());
+      window.GalleonMechanisms.impulseNearby(mech, local.x, local.y, 290);
+    }
     playSonarPing();
   }
 
@@ -1319,11 +1371,23 @@
       );
     }
 
+    // Insulated copper thermal conduits running from Cargo Hold Core up to mast valves
+    if (window.GalleonMechanisms) {
+      window.GalleonMechanisms.drawConduits(ctx, mech, t, state.interiorAlpha);
+    }
+
     ctx.restore(); // end clip
 
     // Exterior weather deck props (helm wheel, capstan, cargo hatch, ship's bell, windlass)
     if (window.GalleonDecks) {
       window.GalleonDecks.drawDeckExteriorProps(ctx, t);
+    }
+
+    // Rigging pulleys, tension cables, swaying ballast counterweights & thermopile valves
+    if (window.GalleonMechanisms) {
+      const dLocal = screenToShip(diver.x, diver.y, tf);
+      const nearest = window.GalleonMechanisms.getNearest(mech, dLocal.x, dLocal.y, 68);
+      window.GalleonMechanisms.drawRiggingAndBallast(ctx, mech, t, nearest);
     }
 
     // Crisp rim highlight along upper hull sheer line
@@ -1927,6 +1991,25 @@
       dt
     );
 
+    // Update rigging-ballast thermopile mechanisms (drives ship tilt trim & pulleys)
+    if (window.GalleonMechanisms) {
+      window.GalleonMechanisms.update(mech, dt, state.time);
+      if (mech.isBalanced && diver.energy < 1) {
+        // Equilibrium bonus: faster thermopile suit recharge while wreck is balanced
+        diver.energy = Math.min(1, diver.energy + dt * 0.16);
+      }
+      if (shipTrimEl) {
+        const deg = ((0.125 + mech.tiltOffset) * 180) / Math.PI;
+        const txt = `${deg.toFixed(1)}°`;
+        if (shipTrimEl.textContent !== txt) shipTrimEl.textContent = txt;
+        shipTrimEl.classList.toggle("is-balanced", mech.isBalanced);
+      }
+      for (const btn of ballastButtons) {
+        const s = window.GalleonMechanisms.getStation(mech, btn.dataset.ballast);
+        if (s) btn.classList.toggle("is-balanced", s.target > 0.5 && mech.isBalanced);
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2152,6 +2235,19 @@
       return;
     }
 
+    // Allow left-clicking directly on any glowing rigging-ballast valve
+    if (window.GalleonMechanisms) {
+      const clickLocal = screenToShip(e.clientX, e.clientY, getShipTransform());
+      const hit = window.GalleonMechanisms.toggleNearest(
+        mech,
+        clickLocal.x,
+        clickLocal.y,
+        34,
+        onMechEvent
+      );
+      if (hit) return;
+    }
+
     triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
   });
 
@@ -2229,6 +2325,12 @@
       state.cutawayEnabled = !state.cutawayEnabled;
       btnCutaway.classList.toggle("active", state.cutawayEnabled);
       btnCutaway.setAttribute("aria-pressed", String(state.cutawayEnabled));
+    });
+  }
+
+  for (const btn of ballastButtons) {
+    btn.addEventListener("click", () => {
+      window.GalleonMechanisms.toggle(mech, btn.dataset.ballast, onMechEvent);
     });
   }
 
@@ -2356,7 +2458,21 @@
       syncAnimButtons("auto");
     } else if (k === "?" || k === "/") {
       toggleLegend();
-    } else if (k === "e" || e.key === " ") {
+    } else if (k === "e") {
+      // Context-smart [E]: toggle nearby rigging-ballast valve, otherwise emit sonar
+      if (window.GalleonMechanisms) {
+        const dLocal = screenToShip(diver.x, diver.y, getShipTransform());
+        const toggled = window.GalleonMechanisms.toggleNearest(
+          mech,
+          dLocal.x,
+          dLocal.y,
+          68,
+          onMechEvent
+        );
+        if (toggled) return;
+      }
+      triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
+    } else if (e.key === " ") {
       e.preventDefault();
       triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
     }

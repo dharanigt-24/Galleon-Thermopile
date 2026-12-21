@@ -6,6 +6,7 @@
   <title>Galleon — Dark Underwater Wreck</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="decks.js" defer></script>
+  <script src="mechanisms.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -22,13 +23,20 @@
     <p class="hud-hint">WASD swim · Shift boost · C cutaway · Click sonar</p>
   </header>
 
-  <!-- Compact ship deck section navigator -->
+  <!-- Compact ship deck section navigator + rigging-ballast thermopile panel -->
   <nav class="hud hud-decks" id="hud-decks" aria-label="Ship deck sections">
     <button class="deck-btn" data-deck="stern" type="button" title="Swim to Stern Captain's Cabin">Stern</button>
     <button class="deck-btn" data-deck="waist" type="button" title="Swim to Main Waist Weather Deck">Waist</button>
     <button class="deck-btn" data-deck="forecastle" type="button" title="Swim to Forecastle Deck">Bow</button>
     <button class="deck-btn" data-deck="gundeck" type="button" title="Swim to Lower Gun Deck (Interior)">Gun Deck</button>
     <button class="deck-btn" data-deck="hold" type="button" title="Swim to Cargo Hold & Thermopile Core">Hold</button>
+    <div class="ballast-strip" role="group" aria-label="Rigging-ballast thermopile valves">
+      <span class="ballast-label">BALLAST</span>
+      <button class="ballast-btn" data-ballast="stern" type="button" aria-pressed="false" title="Toggle Mizzen rigging-ballast counterweight">Aft</button>
+      <button class="ballast-btn" data-ballast="main" type="button" aria-pressed="false" title="Toggle Mainmast central ballast hoist">Main</button>
+      <button class="ballast-btn" data-ballast="fore" type="button" aria-pressed="false" title="Toggle Foremast ballast winch & bow beacon">Fore</button>
+      <span class="trim-readout" id="ship-trim" title="Current hull list angle">7.2°</span>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -64,6 +72,7 @@
       <dt>Double-tap dir</dt><dd>Jet surge dash</dd>
       <dt>Right-hold mouse</dt><dd>Swim toward beam</dd>
       <dt>Click / Space</dt><dd>Sonar pulse</dd>
+      <dt>E near valve</dt><dd>Toggle ballast winch</dd>
       <dt>F / L / C / R</dt><dd>Beam · Lantern · Decks · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>

@@ -404,6 +404,77 @@ body {
   outline-offset: 2px;
 }
 
+.ballast-strip {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(240, 168, 84, 0.18);
+  background: rgba(14, 18, 22, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  max-width: fit-content;
+}
+
+.ballast-label {
+  font-size: 0.58rem;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: rgba(212, 168, 108, 0.72);
+  padding-right: 2px;
+}
+
+.ballast-btn {
+  appearance: none;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 188, 200, 0.16);
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.6rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.ballast-btn:hover {
+  color: var(--ink);
+  border-color: rgba(240, 168, 84, 0.42);
+}
+
+.ballast-btn.active {
+  color: #ffe2a8;
+  border-color: rgba(240, 168, 84, 0.65);
+  background: rgba(96, 52, 16, 0.52);
+  box-shadow: 0 0 10px rgba(240, 168, 84, 0.25);
+}
+
+.ballast-btn.is-balanced {
+  color: #fff2cf;
+  border-color: rgba(255, 214, 128, 0.85);
+  background: rgba(132, 74, 22, 0.62);
+  box-shadow: 0 0 12px rgba(255, 198, 92, 0.45);
+}
+
+.trim-readout {
+  font-size: 0.62rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: var(--accent-cyan);
+  padding-left: 4px;
+  border-left: 1px solid rgba(118, 178, 196, 0.2);
+}
+
+.trim-readout.is-balanced {
+  color: #ffd984;
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;
