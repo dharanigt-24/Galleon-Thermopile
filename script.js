@@ -41,6 +41,10 @@
   const btnBankStore = document.getElementById("btn-bank-store");
   const btnBankDraw = document.getElementById("btn-bank-draw");
   const doorButtons = Array.from(document.querySelectorAll(".door-btn[data-door]"));
+  const floodFillEl = document.getElementById("flood-fill");
+  const floodPctEl = document.getElementById("flood-pct");
+  const btnFloodPause = document.getElementById("btn-flood-pause");
+  const btnFloodPump = document.getElementById("btn-flood-pump");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -112,6 +116,7 @@
   const harvest = window.GalleonHarvest.createState();
   const storage = window.GalleonStorage.createState(harvest);
   const doors = window.GalleonDoors.createState();
+  const water = window.GalleonWater.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -2428,6 +2433,36 @@
       }
     }
 
+    // Update rising water-level flood mechanics & bilge pumping
+    if (window.GalleonWater) {
+      window.GalleonWater.update(water, dt, state.time, {
+        height: state.height,
+        tf: tfShip,
+        diver,
+        doors,
+        thermal,
+        harvest,
+        storage,
+        equilibrium: mech ? mech.equilibrium : 0,
+      });
+      if (floodFillEl && floodPctEl) {
+        const pct = Math.round(water.level * 100);
+        const isHigh = water.level >= 0.56 && water.level < 0.82;
+        const isCrit = water.level >= 0.82;
+        floodFillEl.style.width = `${pct}%`;
+        floodFillEl.classList.toggle("is-high", isHigh);
+        floodFillEl.classList.toggle("is-critical", isCrit);
+        const fTxt = `${pct}%`;
+        if (floodPctEl.textContent !== fTxt) floodPctEl.textContent = fTxt;
+        floodPctEl.classList.toggle("is-high", isHigh);
+        floodPctEl.classList.toggle("is-critical", isCrit);
+      }
+      if (btnFloodPump) {
+        btnFloodPump.classList.toggle("active", water.pumping);
+        btnFloodPump.setAttribute("aria-pressed", String(water.pumping));
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2608,6 +2643,13 @@
         getSeabedY,
         diver,
         lanternEnabled: state.lanternEnabled,
+      });
+    }
+    if (window.GalleonWater) {
+      window.GalleonWater.draw(ctx, water, t, {
+        width: state.width,
+        height: state.height,
+        tf: getShipTransform(),
       });
     }
     window.GalleonPlayer.draw(ctx, diver, {
@@ -2852,6 +2894,23 @@
     });
   }
 
+  if (btnFloodPause) {
+    btnFloodPause.addEventListener("click", () => {
+      water.paused = !water.paused;
+      btnFloodPause.classList.toggle("active", water.paused);
+      btnFloodPause.setAttribute("aria-pressed", String(water.paused));
+      btnFloodPause.textContent = water.paused ? "Resume" : "Pause";
+    });
+  }
+
+  if (btnFloodPump) {
+    btnFloodPump.addEventListener("click", () => {
+      water.pumping = !water.pumping;
+      btnFloodPump.classList.toggle("active", water.pumping);
+      btnFloodPump.setAttribute("aria-pressed", String(water.pumping));
+    });
+  }
+
   for (const btn of ballastButtons) {
     btn.addEventListener("click", () => {
       window.GalleonMechanisms.toggle(mech, btn.dataset.ballast, onMechEvent);
@@ -2986,6 +3045,8 @@
       doBankStore();
     } else if (k === "v") {
       doBankDraw();
+    } else if (k === "p") {
+      if (btnFloodPump) btnFloodPump.click();
     } else if (k === "r") {
       state.navTargetDeckId = null;
       window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);

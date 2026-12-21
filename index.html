@@ -12,6 +12,7 @@
   <script src="harvest.js" defer></script>
   <script src="storage.js" defer></script>
   <script src="doors.js" defer></script>
+  <script src="water.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -87,6 +88,15 @@
         <i class="door-dot"></i>Core <span class="door-cost">80</span>
       </button>
     </div>
+    <div class="ballast-strip flood-strip" role="group" aria-label="Rising water-level flood controls">
+      <span class="ballast-label">FLOOD</span>
+      <div class="energy-track flood-track" aria-hidden="true">
+        <div class="energy-fill flood-fill" id="flood-fill"></div>
+      </div>
+      <span class="trim-readout flood-readout" id="flood-pct" title="Current flood water level">22%</span>
+      <button class="ballast-btn" id="btn-flood-pause" type="button" aria-pressed="false" title="Pause or resume rising flood">Pause</button>
+      <button class="ballast-btn" id="btn-flood-pump" type="button" aria-pressed="false" title="Pump water out using stored energy (P)">Pump</button>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -130,6 +140,7 @@
       <dt>Hold Q / X</dt><dd>Harvest heat · Discharge</dd>
       <dt>G / V near bank</dt><dd>Store · Draw reserve</dd>
       <dt>E / Click door</dt><dd>Unlock &amp; cycle bulkhead</dd>
+      <dt>P</dt><dd>Bilge pump (drain flood)</dd>
       <dt>F / L / C / T / R</dt><dd>Beam · Lantern · Decks · Thermal · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>

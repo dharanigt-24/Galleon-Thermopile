@@ -708,6 +708,47 @@ body {
   box-shadow: 0 0 9px rgba(255, 224, 138, 0.95);
 }
 
+.flood-strip {
+  border-color: rgba(103, 212, 230, 0.22);
+}
+
+.flood-track {
+  width: 50px;
+  height: 5px;
+}
+
+.flood-fill {
+  width: 22%;
+  background: linear-gradient(90deg, #1b7892, #52cde2);
+  transition: width 0.12s linear;
+}
+
+.flood-fill.is-high {
+  background: linear-gradient(90deg, #3294a8, #f0a854);
+}
+
+.flood-fill.is-critical {
+  background: linear-gradient(90deg, #e0763e, #ff6448);
+  animation: fullCellPulse 0.55s ease-in-out infinite alternate;
+}
+
+.flood-readout {
+  min-width: 34px;
+  border-left: none;
+  padding-left: 2px;
+  padding-right: 4px;
+  color: #67d4e6;
+  border-right: 1px solid rgba(118, 178, 196, 0.2);
+}
+
+.flood-readout.is-high {
+  color: #f4b264;
+}
+
+.flood-readout.is-critical {
+  color: #ff8266;
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;
