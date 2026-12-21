@@ -62,6 +62,11 @@
   const progSurgesEl = document.getElementById("prog-surges");
   const milestoneToastEl = document.getElementById("milestone-toast");
   const btnRunReset = document.getElementById("btn-run-reset");
+  const hudLevels = document.getElementById("hud-levels");
+  const levelButtons = Array.from(document.querySelectorAll(".lvl-btn[data-level]"));
+  const btnNextLevel = document.getElementById("btn-next-level");
+  const levelZoneEl = document.getElementById("level-zone");
+  const wreckTitleEl = document.getElementById("wreck-title");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -139,6 +144,7 @@
   const lighting = window.GalleonLighting.createState();
   const horror = window.GalleonHorror.createState();
   const progress = window.GalleonProgress.createState();
+  const levels = window.GalleonLevels.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -167,8 +173,9 @@
     const cx = width * 0.49 - parallaxX * 16;
     const lift = mech ? mech.liftOffset : 0;
     const tiltOff = mech ? mech.tiltOffset : 0;
+    const baseTilt = levels && levels.current ? levels.current.baseTilt : 0.125;
     const cy = seabedBaseY - (46 - lift) * scale;
-    const tilt = 0.125 + tiltOff; // ~7.2 deg bow-down -> shifts toward ~1.2 deg under ballast trim
+    const tilt = baseTilt + tiltOff;
     return { cx, cy, scale, tilt, seabedBaseY };
   }
 
@@ -2385,7 +2392,8 @@
         diver.energy = Math.min(1, diver.energy + dt * 0.16);
       }
       if (shipTrimEl) {
-        const deg = ((0.125 + mech.tiltOffset) * 180) / Math.PI;
+        const baseT = levels && levels.current ? levels.current.baseTilt : 0.125;
+        const deg = ((baseT + mech.tiltOffset) * 180) / Math.PI;
         const txt = `${deg.toFixed(1)}°`;
         if (shipTrimEl.textContent !== txt) shipTrimEl.textContent = txt;
         shipTrimEl.classList.toggle("is-balanced", mech.isBalanced);
@@ -2652,6 +2660,9 @@
     }
 
     // Update abyssal horror audio cues, leviathan shadow, wisps, ash & blinking reef eyes
+    if (window.GalleonLevels) {
+      window.GalleonLevels.update(levels, dt);
+    }
     if (window.GalleonHorror) {
       window.GalleonHorror.update(horror, dt, state.time, {
         width: state.width,
@@ -2717,6 +2728,13 @@
           milestoneToastEl.textContent = progress.bannerText;
         }
       }
+      if (progress.overallPct >= 100 && window.GalleonLevels) {
+        window.GalleonLevels.markCompleted(levels, levels.current.id);
+        syncLevelButtons();
+        if (btnNextLevel) {
+          btnNextLevel.classList.toggle("hidden", levels.currentIndex >= levels.levels.length - 1);
+        }
+      }
     }
 
     // Update active deck zone & smoothly cross-fade cutaway hull interior
@@ -2762,9 +2780,10 @@
       audio.thrusterGain.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.1);
     }
 
-    // Sync live abyssal depth readout (392 m near god rays .. 418 m on seabed)
+    // Sync live abyssal depth readout offset by active ship level
     if (diverDepthEl) {
-      const depthM = Math.round(392 + (diver.y / Math.max(1, state.height)) * 30);
+      const baseD = levels && levels.current ? levels.current.baseDepth : 412;
+      const depthM = Math.round(baseD - 20 + (diver.y / Math.max(1, state.height)) * 30);
       const depthStr = String(depthM);
       if (diverDepthEl.textContent !== depthStr) {
         diverDepthEl.textContent = depthStr;
@@ -2964,6 +2983,9 @@
         mouseY: state.mouseY,
         pointerActive: state.pointerActive,
       });
+    }
+    if (window.GalleonLevels) {
+      window.GalleonLevels.drawOverlay(ctx, levels, state.width, state.height);
     }
     ctx.restore();
 
@@ -3230,16 +3252,70 @@
     });
   }
 
+  function syncLevelButtons() {
+    for (const btn of levelButtons) {
+      const idx = Number(btn.dataset.level);
+      const lvl = window.GalleonLevels.getLevel(levels, idx);
+      btn.classList.toggle("active", idx === levels.currentIndex);
+      btn.classList.toggle("is-cleared", Boolean(lvl && levels.completed[lvl.id]));
+    }
+  }
+
+  function loadShipLevel(idx) {
+    if (!window.GalleonLevels) return;
+    const lvl = window.GalleonLevels.applyLevel(levels, idx, {
+      water,
+      lighting,
+      thermal,
+      harvest,
+      storage,
+      doors,
+      mech,
+      obstacles,
+      progress,
+      diver,
+      width: state.width,
+      height: state.height,
+    });
+    if (wreckTitleEl) wreckTitleEl.textContent = lvl.name;
+    if (levelZoneEl) levelZoneEl.textContent = lvl.subtitle;
+    if (btnFog && btnFog.lastChild) {
+      const fogLabels = { moody: "Fog: Moody", abyss: "Fog: Abyss", clear: "Fog: Clear" };
+      btnFog.lastChild.textContent = fogLabels[lvl.fogMode] || "Fog: Moody";
+      btnFog.classList.toggle("active", lvl.fogMode !== "clear");
+    }
+    if (btnNextLevel) btnNextLevel.classList.add("hidden");
+    syncLevelButtons();
+    syncBallastButtons();
+    syncAnimButtons("auto");
+    playFullChargeChime();
+  }
+
+  for (const btn of levelButtons) {
+    btn.addEventListener("click", () => loadShipLevel(Number(btn.dataset.level)));
+  }
+
+  if (btnNextLevel) {
+    btnNextLevel.addEventListener("click", () => {
+      if (levels.currentIndex < levels.levels.length - 1) {
+        loadShipLevel(levels.currentIndex + 1);
+      }
+    });
+  }
+
+  // Apply persisted last-selected level visuals silently at boot
+  if (levels && levels.current) {
+    if (wreckTitleEl) wreckTitleEl.textContent = levels.current.name;
+    if (levelZoneEl) levelZoneEl.textContent = levels.current.subtitle;
+    water.surgeIntervalOverride = levels.current.surgeInterval;
+    water.surgeStepOverride = levels.current.surgeStep;
+    obstacles.speedMult = levels.current.obstacleSpeed;
+    syncLevelButtons();
+  }
+
   if (btnRunReset) {
     btnRunReset.addEventListener("click", () => {
-      window.GalleonProgress.resetRun(progress);
-      water.level = 0.22;
-      water.targetLevel = 0.22;
-      water.surgeTimer = 10.0;
-      water.pumping = false;
-      state.navTargetDeckId = null;
-      window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);
-      syncAnimButtons("auto");
+      loadShipLevel(levels.currentIndex);
     });
   }
 
@@ -3308,6 +3384,7 @@
     hudControls.classList.toggle("hidden", state.hudHidden);
     if (hudDecks) hudDecks.classList.toggle("hidden", state.hudHidden);
     if (hudProgress) hudProgress.classList.toggle("hidden", state.hudHidden);
+    if (hudLevels) hudLevels.classList.toggle("hidden", state.hudHidden);
     if (hudAnim) hudAnim.classList.toggle("hidden", state.hudHidden);
     if (hudLegend && state.hudHidden) hudLegend.classList.add("hidden");
     else if (hudLegend && state.legendOpen) hudLegend.classList.remove("hidden");

@@ -190,12 +190,13 @@ window.GalleonObstacles = (() => {
       const waterDrag = baseDrag - subFill * 0.015;
 
       // Combine live hull tilt gravity + continuous underwater surge roll
-      const waveRoll = Math.sin(t * 0.72 + it.patrolPhase) * 42;
+      const speedMult = os.speedMult || 1.0;
+      const waveRoll = Math.sin(t * 0.72 + it.patrolPhase) * 42 * speedMult;
       const accel = (tiltForce + waveRoll) / it.mass;
       it.vx += accel * dt;
       it.vx *= Math.pow(waterDrag, dt * 60);
 
-      const maxV = it.kind === "cannon" ? 105 : 70;
+      const maxV = (it.kind === "cannon" ? 105 : 70) * speedMult;
       it.vx = Math.max(-maxV, Math.min(maxV, it.vx));
 
       const prevX = it.x;

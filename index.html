@@ -18,6 +18,7 @@
   <script src="lighting.js" defer></script>
   <script src="horror.js" defer></script>
   <script src="progress.js" defer></script>
+  <script src="levels.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -29,8 +30,8 @@
 
   <!-- Minimal atmospheric overlay -->
   <header class="hud hud-title" id="hud-title">
-    <p class="hud-kicker">ABYSSAL WRECK · <span id="diver-depth">412</span> M<span id="zone-sep" class="zone-sep hidden"> · </span><span id="deck-zone-label" class="zone-label"></span></p>
-    <h1>Galleon</h1>
+    <p class="hud-kicker"><span id="level-zone">TWILIGHT SHELF</span> · <span id="diver-depth">412</span> M<span id="zone-sep" class="zone-sep hidden"> · </span><span id="deck-zone-label" class="zone-label"></span></p>
+    <h1 id="wreck-title">Santa Vera</h1>
     <p class="hud-hint">WASD swim · Shift boost · C cutaway · Click sonar</p>
   </header>
 
@@ -58,6 +59,16 @@
 
   <!-- Transient milestone banner -->
   <div class="milestone-toast hidden" id="milestone-toast" role="status" aria-live="polite"></div>
+
+  <!-- Compact multi-wreck level selector -->
+  <nav class="hud hud-levels" id="hud-levels" aria-label="Ship exploration levels">
+    <span class="ballast-label">WRECK</span>
+    <button class="lvl-btn active" data-level="0" type="button" title="Level I: Santa Vera (412 m)">I</button>
+    <button class="lvl-btn" data-level="1" type="button" title="Level II: HMS Coldharbor (580 m)">II</button>
+    <button class="lvl-btn" data-level="2" type="button" title="Level III: Valkyrie of Ash (790 m)">III</button>
+    <button class="lvl-btn" data-level="3" type="button" title="Level IV: Black Meridian (1,040 m)">IV</button>
+    <button class="lvl-next hidden" id="btn-next-level" type="button" title="Dive to next wreck">Next →</button>
+  </nav>
 
   <!-- Compact ship deck section navigator + rigging-ballast thermopile panel -->
   <nav class="hud hud-decks" id="hud-decks" aria-label="Ship deck sections">

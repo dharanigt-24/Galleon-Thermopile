@@ -133,8 +133,8 @@ window.GalleonWater = (() => {
     if (!ws.paused && ws.targetLevel < 1) {
       ws.surgeTimer -= dt;
       if (ws.surgeTimer <= 0) {
-        ws.surgeTimer = SURGE_INTERVAL;
-        const step = SURGE_STEP * doorFactor;
+        ws.surgeTimer = ws.surgeIntervalOverride || SURGE_INTERVAL;
+        const step = (ws.surgeStepOverride || SURGE_STEP) * doorFactor;
         ws.targetLevel = Math.min(1, ws.targetLevel + step);
         ws.surgeFlash = 1.0;
 
@@ -145,7 +145,7 @@ window.GalleonWater = (() => {
         if (typeof onSurge === "function") onSurge(ws.targetLevel, step);
       }
     } else if (ws.targetLevel >= 1) {
-      ws.surgeTimer = SURGE_INTERVAL;
+      ws.surgeTimer = ws.surgeIntervalOverride || SURGE_INTERVAL;
     }
 
     // 3. Equilibrium passive bilge pump & active player pump [P]
