@@ -1729,8 +1729,12 @@
       ctx.fillRect(px - 4.5, py - 4.5, 9, 9);
     }
 
-    // Ornate stern gallery mullioned windows
-    const lanternFlicker = state.lanternEnabled
+    // Ornate stern gallery mullioned windows (flicker together during horror brownouts!)
+    const horrorBlackout = Boolean(
+      horror && horror.lanternCutout > 0.08 && Math.sin(t * 42) > 0
+    );
+    const lanternLive = state.lanternEnabled && !horrorBlackout;
+    const lanternFlicker = lanternLive
       ? 0.72 + 0.22 * Math.sin(t * 4.3) + 0.08 * Math.sin(t * 11.7)
       : 0;
 
@@ -1869,7 +1873,7 @@
 
     ctx.fillStyle = "#0a161e";
     ctx.fillRect(lx - 6, ly - 10, 12, 16);
-    if (state.lanternEnabled) {
+    if (lanternLive) {
       const flick = 0.78 + 0.16 * Math.sin(t * 4.9) + 0.06 * Math.sin(t * 14.3);
       // Warm amber glow spilling into dark teal water
       const lg = ctx.createRadialGradient(lx, ly - 2, 2, lx, ly - 2, 95);
@@ -3021,6 +3025,10 @@
     drawFishSchool(t, 0.85);
     drawJellyfish(t);
     drawSeabedForeground(t);
+    // Sync lantern blackout into thermal brazier & cutscene interior glow
+    const lanternLiveRender =
+      state.lanternEnabled &&
+      !(horror && horror.lanternCutout > 0.08 && Math.sin(t * 42) > 0);
     if (window.GalleonThermal) {
       window.GalleonThermal.draw(ctx, thermal, t, {
         width: state.width,
@@ -3029,7 +3037,7 @@
         shipToScreen,
         getSeabedY,
         diver,
-        lanternEnabled: state.lanternEnabled,
+        lanternEnabled: lanternLiveRender,
       });
     }
     if (window.GalleonWater) {
@@ -3393,8 +3401,28 @@
       btnFog.lastChild.textContent = fogLabels[lvl.fogMode] || "Fog: Moody";
       btnFog.classList.toggle("active", lvl.fogMode !== "clear");
     }
+    if (btnFloodPause) {
+      btnFloodPause.classList.remove("active");
+      btnFloodPause.setAttribute("aria-pressed", "false");
+      btnFloodPause.textContent = "Pause";
+    }
+    if (btnFloodPump) {
+      btnFloodPump.classList.remove("active");
+      btnFloodPump.setAttribute("aria-pressed", "false");
+    }
+    // Reset DOM cache so all gauges repaint cleanly for the new wreck
+    domCache.energyPct = -1;
+    domCache.sensorLeft = -1;
+    domCache.sensorDeg = -999;
+    domCache.harvestPct = -1;
+    domCache.bankStern = -1;
+    domCache.bankMain = -1;
+    domCache.bankBow = -1;
+    domCache.floodPct = -1;
+    domCache.progPct = -1;
     if (btnNextLevel) btnNextLevel.classList.add("hidden");
     if (screenUI) screenUI.resetFlags();
+    clearInputs();
     syncLevelButtons();
     syncBallastButtons();
     syncAnimButtons("auto");
@@ -3629,47 +3657,70 @@
     } else if (k === "?" || k === "/") {
       toggleLegend();
     } else if (k === "e") {
-      // Context-smart [E]: power-engage nearby valve (uses 25% cell if available) -> super-stoke nearby ember -> sonar
+      // Context-smart [E]: pick physically CLOSEST interactive (valve, door, or lever)
+      const dLocal = screenToShip(diver.x, diver.y, getShipTransform());
+      let bestKind = null;
+      let bestObj = null;
+      let bestDist = Infinity;
+
       if (window.GalleonMechanisms) {
-        const dLocal = screenToShip(diver.x, diver.y, getShipTransform());
-        const toggled = window.GalleonMechanisms.toggleNearest(
-          mech,
-          dLocal.x,
-          dLocal.y,
-          68,
-          onMechEvent
-        );
-        if (toggled) {
-          if (window.GalleonHarvest && window.GalleonHarvest.spendCharge(harvest, 25)) {
-            toggled.charge = Math.max(toggled.charge, toggled.target > 0.5 ? 0.68 : 0.2);
-            toggled.ventTimer = 0.9;
-          }
-          return;
-        }
-        // Next priority: interact with nearby auxiliary bulkhead door
-        if (window.GalleonDoors) {
-          const nearDoor = window.GalleonDoors.getNearestDoor(doors, dLocal.x, dLocal.y, 68);
-          if (nearDoor) {
-            window.GalleonDoors.interactDoor(doors, nearDoor, storage, harvest, onDoorEvent);
-            return;
-          }
-        }
-        // Next priority: pull nearby submerged control lever
-        if (window.GalleonLevers) {
-          const nearLever = window.GalleonLevers.getNearestLever(levers, dLocal.x, dLocal.y, 60);
-          if (nearLever) {
-            window.GalleonLevers.pull(levers, nearLever, onLeverPull);
-            return;
+        const v = window.GalleonMechanisms.getNearest(mech, dLocal.x, dLocal.y, 68);
+        if (v) {
+          const d = Math.hypot(dLocal.x - v.valve.x, dLocal.y - v.valve.y);
+          if (d < bestDist) {
+            bestDist = d;
+            bestKind = "valve";
+            bestObj = v;
           }
         }
       }
+      if (window.GalleonDoors) {
+        const dr = window.GalleonDoors.getNearestDoor(doors, dLocal.x, dLocal.y, 68);
+        if (dr) {
+          const d = Math.hypot(dLocal.x - dr.lx, dLocal.y - dr.ly);
+          if (d < bestDist) {
+            bestDist = d;
+            bestKind = "door";
+            bestObj = dr;
+          }
+        }
+      }
+      if (window.GalleonLevers) {
+        const lv = window.GalleonLevers.getNearestLever(levers, dLocal.x, dLocal.y, 60);
+        if (lv) {
+          const d = Math.hypot(dLocal.x - lv.lx, dLocal.y - (lv.ly - 10));
+          if (d < bestDist) {
+            bestDist = d;
+            bestKind = "lever";
+            bestObj = lv;
+          }
+        }
+      }
+
+      if (bestKind === "valve" && bestObj) {
+        const toggled = window.GalleonMechanisms.toggle(mech, bestObj.id, onMechEvent);
+        if (toggled && window.GalleonHarvest && window.GalleonHarvest.spendCharge(harvest, 25)) {
+          toggled.charge = Math.max(toggled.charge, toggled.target > 0.5 ? 0.68 : 0.2);
+          toggled.ventTimer = 0.9;
+        }
+        return;
+      }
+      if (bestKind === "door" && bestObj) {
+        window.GalleonDoors.interactDoor(doors, bestObj, storage, harvest, onDoorEvent);
+        return;
+      }
+      if (bestKind === "lever" && bestObj) {
+        window.GalleonLevers.pull(levers, bestObj, onLeverPull);
+        return;
+      }
+
       if (window.GalleonThermal) {
         const nearEmber = window.GalleonThermal.getNearestEmber(thermal, diver.x, diver.y, 96);
         if (nearEmber) {
           const paid = window.GalleonHarvest && window.GalleonHarvest.spendCharge(harvest, 18);
-          window.GalleonThermal.stokeAt(thermal, diver.x, diver.y, paid ? 115 : 68);
+          window.GalleonThermal.stokeAt(thermal, nearEmber.x, nearEmber.y, paid ? 60 : 32);
           if (paid) {
-            window.GalleonThermal.stokeAt(thermal, diver.x, diver.y, 115);
+            window.GalleonThermal.stokeAt(thermal, nearEmber.x, nearEmber.y, 60);
           }
           playEmberStoke();
           return;

@@ -442,21 +442,31 @@ window.GalleonHorror = (() => {
     }
     ctx.restore();
 
-    // 4. Subtle dread heartbeat edge vignette pulse
-    if (hs.beatPulse > 0.04) {
+    // 4. Subtle dread heartbeat edge vignette pulse (+ faint critical flood crimson pressure)
+    if (hs.beatPulse > 0.04 || hs.dread > 0.62) {
       ctx.save();
+      const intensity = Math.max(hs.beatPulse * 0.36, (hs.dread - 0.62) * 0.65);
       const vg = ctx.createRadialGradient(
         width * 0.5,
         height * 0.5,
-        Math.min(width, height) * 0.25,
+        Math.min(width, height) * 0.24,
         width * 0.5,
         height * 0.5,
         Math.max(width, height) * 0.72
       );
       vg.addColorStop(0, "rgba(0, 0, 0, 0)");
-      vg.addColorStop(1, `rgba(18, 6, 10, ${hs.beatPulse * 0.34})`);
+      vg.addColorStop(1, `rgba(28, 6, 10, ${Math.min(0.46, intensity)})`);
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+
+    // 5. Ultra-subtle horror film flicker line when hull groan triggers lantern brownout
+    if (hs.lanternCutout > 0.08 && Math.sin(t * 53) > 0.45) {
+      ctx.save();
+      ctx.fillStyle = "rgba(182, 232, 240, 0.035)";
+      const bandY = ((t * 420) % height);
+      ctx.fillRect(0, bandY, width, 3);
       ctx.restore();
     }
   }
