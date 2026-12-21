@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Galleon — Dark Underwater Wreck</title>
   <link rel="stylesheet" href="styles.css" />
+  <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
 <body>
@@ -17,7 +18,7 @@
   <header class="hud hud-title" id="hud-title">
     <p class="hud-kicker">ABYSSAL WRECK · 412 M</p>
     <h1>Galleon</h1>
-    <p class="hud-hint">Move to sweep beam · Click for sonar pulse</p>
+    <p class="hud-hint">WASD / Arrows swim · Shift boost · Click sonar</p>
   </header>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -41,5 +42,21 @@
   <button id="btn-show-hud" class="hud-restore hidden" type="button" aria-label="Show HUD" title="Show interface (H)">
     HUD
   </button>
+
+  <!-- Compact diver status & animation showcase strip -->
+  <aside class="hud hud-anim" id="hud-anim" aria-label="Player animation controls">
+    <div class="diver-meter" title="Thermopile boost energy">
+      <span class="state-badge" id="player-state">IDLE</span>
+      <div class="energy-track" aria-hidden="true">
+        <div class="energy-fill" id="player-energy"></div>
+      </div>
+    </div>
+    <span class="hud-divider" aria-hidden="true"></span>
+    <button class="anim-btn active" data-anim="auto" type="button" aria-pressed="true">Auto</button>
+    <button class="anim-btn" data-anim="idle" type="button" aria-pressed="false">Idle</button>
+    <button class="anim-btn" data-anim="swim" type="button" aria-pressed="false">Swim</button>
+    <button class="anim-btn" data-anim="dash" type="button" aria-pressed="false">Boost</button>
+    <button class="anim-btn" id="btn-slowmo" type="button" aria-pressed="false" title="Toggle slow motion">0.4×</button>
+  </aside>
 </body>
 </html>

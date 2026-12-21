@@ -7,12 +7,17 @@
   // UI elements
   const hudTitle = document.getElementById("hud-title");
   const hudControls = document.getElementById("hud-controls");
+  const hudAnim = document.getElementById("hud-anim");
   const btnLight = document.getElementById("btn-light");
   const btnLantern = document.getElementById("btn-lantern");
   const btnAudio = document.getElementById("btn-audio");
   const btnSonar = document.getElementById("btn-sonar");
   const btnHide = document.getElementById("btn-hide");
   const btnShowHud = document.getElementById("btn-show-hud");
+  const playerStateEl = document.getElementById("player-state");
+  const playerEnergyEl = document.getElementById("player-energy");
+  const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
+  const btnSlowMo = document.getElementById("btn-slowmo");
 
   const prefersReducedMotion =
     window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -38,7 +43,29 @@
     targetParallaxX: 0,
     targetParallaxY: 0,
     sonarPulses: [],
+    keys: {
+      up: false,
+      down: false,
+      left: false,
+      right: false,
+      shift: false,
+    },
   };
+
+  const diver = window.GalleonPlayer.createDiver(
+    window.innerWidth * 0.28,
+    window.innerHeight * 0.5
+  );
+
+  function getSeabedY(x) {
+    const tf = getShipTransform();
+    const distShip = (x - tf.cx) / (tf.scale * 290);
+    const mound = Math.exp(-distShip * distShip * 1.45) * (40 * tf.scale);
+    const wave =
+      Math.sin(x * 0.0065 + state.parallaxX * 0.6) * 12 +
+      Math.cos(x * 0.017) * 5;
+    return tf.seabedBaseY - mound + wave;
+  }
 
   // Seeded pseudo-random for deterministic wreckage geometry
   function createRng(seed) {
@@ -408,6 +435,7 @@
       maxRadius: Math.hypot(state.width, state.height) * 0.85,
       alpha: 0.85,
     });
+    window.GalleonPlayer.triggerSonar(diver);
     playSonarPing();
   }
 
@@ -1346,13 +1374,7 @@
     ctx.beginPath();
     ctx.moveTo(-40, height + 20);
     for (let x = -40; x <= width + 40; x += 28) {
-      const distShip = (x - tf.cx) / (tf.scale * 290);
-      const mound = Math.exp(-distShip * distShip * 1.45) * (40 * tf.scale);
-      const wave =
-        Math.sin(x * 0.0065 + parallaxX * 0.6) * 12 +
-        Math.cos(x * 0.017) * 5;
-      const y = baseY - mound + wave;
-      ctx.lineTo(x, y);
+      ctx.lineTo(x, getSeabedY(x));
     }
     ctx.lineTo(width + 40, height + 20);
     ctx.closePath();
@@ -1556,43 +1578,47 @@
   function drawSearchlightAndSonar() {
     const { width, height, mouseX, mouseY, lightEnabled, sonarPulses } = state;
 
-    // Interactive soft diver/bathysphere searchlight beam
+    // Interactive volumetric headlamp cone emanating straight from diver's helmet
     if (lightEnabled) {
       ctx.save();
       ctx.globalCompositeOperation = "screen";
 
-      // Soft angled volumetric cone from upper surface toward cursor
-      const srcX = width * 0.72;
-      const srcY = -80;
+      const srcX = diver.lamp.x;
+      const srcY = diver.lamp.y;
       const dx = mouseX - srcX;
       const dy = mouseY - srcY;
       const dist = Math.hypot(dx, dy) || 1;
-      const nx = -dy / dist;
-      const ny = dx / dist;
-      const coneSpread = Math.max(95, Math.min(185, dist * 0.24));
+      const angle = Math.atan2(dy, dx);
+      const beamLen = Math.max(260, Math.min(540, dist + 140));
+      const endX = srcX + Math.cos(angle) * beamLen;
+      const endY = srcY + Math.sin(angle) * beamLen;
+      const nx = -Math.sin(angle);
+      const ny = Math.cos(angle);
+      const coneSpread = Math.max(85, beamLen * 0.28);
 
-      const beamGrad = ctx.createLinearGradient(srcX, srcY, mouseX, mouseY);
-      beamGrad.addColorStop(0, "rgba(116, 214, 230, 0.08)");
-      beamGrad.addColorStop(0.7, "rgba(116, 214, 230, 0.045)");
-      beamGrad.addColorStop(1, "rgba(116, 214, 230, 0)");
+      const beamGrad = ctx.createLinearGradient(srcX, srcY, endX, endY);
+      beamGrad.addColorStop(0, "rgba(182, 240, 252, 0.22)");
+      beamGrad.addColorStop(0.28, "rgba(116, 214, 230, 0.11)");
+      beamGrad.addColorStop(0.7, "rgba(74, 174, 194, 0.045)");
+      beamGrad.addColorStop(1, "rgba(40, 128, 148, 0)");
 
       ctx.fillStyle = beamGrad;
       ctx.beginPath();
-      ctx.moveTo(srcX + nx * 16, srcY + ny * 16);
-      ctx.lineTo(mouseX + nx * coneSpread, mouseY + ny * coneSpread);
-      ctx.lineTo(mouseX - nx * coneSpread, mouseY - ny * coneSpread);
-      ctx.lineTo(srcX - nx * 16, srcY - ny * 16);
+      ctx.moveTo(srcX + nx * 4, srcY + ny * 4);
+      ctx.lineTo(endX + nx * coneSpread, endY + ny * coneSpread);
+      ctx.lineTo(endX - nx * coneSpread, endY - ny * coneSpread);
+      ctx.lineTo(srcX - nx * 4, srcY - ny * 4);
       ctx.closePath();
       ctx.fill();
 
       // Localized illuminated pool at pointer
-      const spot = ctx.createRadialGradient(mouseX, mouseY, 6, mouseX, mouseY, 210);
-      spot.addColorStop(0, "rgba(148, 226, 238, 0.16)");
-      spot.addColorStop(0.42, "rgba(74, 174, 194, 0.075)");
+      const spot = ctx.createRadialGradient(mouseX, mouseY, 6, mouseX, mouseY, 195);
+      spot.addColorStop(0, "rgba(148, 226, 238, 0.14)");
+      spot.addColorStop(0.45, "rgba(74, 174, 194, 0.065)");
       spot.addColorStop(1, "rgba(0, 0, 0, 0)");
       ctx.fillStyle = spot;
       ctx.beginPath();
-      ctx.arc(mouseX, mouseY, 210, 0, Math.PI * 2);
+      ctx.arc(mouseX, mouseY, 195, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.restore();
@@ -1666,9 +1692,41 @@
       if (b.life >= 1) b.life -= 1;
     }
 
+    // Update player diver character & animations
+    const tfShip = getShipTransform();
+    window.GalleonPlayer.update(
+      diver,
+      {
+        width: state.width,
+        height: state.height,
+        keys: state.keys,
+        mouseX: state.mouseX,
+        mouseY: state.mouseY,
+        pointerActive: state.pointerActive,
+        shipScale: tfShip.scale,
+        getSeabedY,
+        onModeAuto: () => syncAnimButtons("auto"),
+      },
+      dt
+    );
+
+    // Sync HUD diver animation state badge & thermopile energy bar
+    if (playerStateEl) {
+      const label = diver.state === "dash" ? "BOOST" : diver.state.toUpperCase();
+      if (playerStateEl.textContent !== label) {
+        playerStateEl.textContent = label;
+      }
+      playerStateEl.classList.toggle("is-dash", diver.state === "dash");
+    }
+    if (playerEnergyEl) {
+      playerEnergyEl.style.width = `${Math.round(diver.energy * 100)}%`;
+    }
+
     // Fish school
     const pmx = state.mouseX / state.width;
     const pmy = state.mouseY / state.height;
+    const dvx = diver.x / state.width;
+    const dvy = diver.y / state.height;
     for (const f of entities.fish) {
       // Gentle steering away from active pointer
       if (state.pointerActive) {
@@ -1679,6 +1737,14 @@
           f.vx += (dx / d) * 0.09 * dt;
           f.vy += (dy / d) * 0.07 * dt;
         }
+      }
+      // Scatter gracefully when player swims close
+      const dxD = f.x - dvx;
+      const dyD = f.y - dvy;
+      const dD = Math.hypot(dxD, dyD);
+      if (dD < 0.14 && dD > 0.001) {
+        f.vx += (dxD / dD) * 0.16 * dt;
+        f.vy += (dyD / dD) * 0.12 * dt;
       }
       // Relax back to calm rightward school drift
       f.vx += (0.022 - f.vx) * 0.6 * dt;
@@ -1756,6 +1822,10 @@
     drawFishSchool(t, 0.85);
     drawJellyfish(t);
     drawSeabedForeground(t);
+    window.GalleonPlayer.draw(ctx, diver, {
+      shipScale: getShipTransform().scale,
+      lightEnabled: state.lightEnabled,
+    });
     drawKelpCluster(entities.kelpFront, t, 1.0);
     drawBubblesAndSnow(t);
     drawSearchlightAndSonar();
@@ -1780,9 +1850,33 @@
     state.targetParallaxY = 0;
   });
 
-  canvas.addEventListener("pointerdown", (e) => {
-    triggerSonar(e.clientX, e.clientY);
+  canvas.addEventListener("pointerdown", () => {
+    triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
   });
+
+  function syncAnimButtons(mode) {
+    for (const btn of animButtons) {
+      const isMatch = btn.dataset.anim === mode;
+      btn.classList.toggle("active", isMatch);
+      btn.setAttribute("aria-pressed", String(isMatch));
+    }
+  }
+
+  for (const btn of animButtons) {
+    btn.addEventListener("click", () => {
+      const mode = btn.dataset.anim;
+      diver.previewMode = mode;
+      syncAnimButtons(mode);
+    });
+  }
+
+  if (btnSlowMo) {
+    btnSlowMo.addEventListener("click", () => {
+      diver.slowMo = !diver.slowMo;
+      btnSlowMo.classList.toggle("active", diver.slowMo);
+      btnSlowMo.setAttribute("aria-pressed", String(diver.slowMo));
+    });
+  }
 
   btnLight.addEventListener("click", () => {
     state.lightEnabled = !state.lightEnabled;
@@ -1808,28 +1902,59 @@
   });
 
   btnSonar.addEventListener("click", () => {
-    const tf = getShipTransform();
-    triggerSonar(tf.cx, tf.cy - 20 * tf.scale);
+    triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
   });
 
   function toggleHud(hide) {
     state.hudHidden = typeof hide === "boolean" ? hide : !state.hudHidden;
     hudTitle.classList.toggle("hidden", state.hudHidden);
     hudControls.classList.toggle("hidden", state.hudHidden);
+    if (hudAnim) hudAnim.classList.toggle("hidden", state.hudHidden);
     btnShowHud.classList.toggle("hidden", !state.hudHidden);
   }
 
   btnHide.addEventListener("click", () => toggleHud(true));
   btnShowHud.addEventListener("click", () => toggleHud(false));
 
+  function handleKeyChange(e, pressed) {
+    const k = e.key.toLowerCase();
+    if (k === "w" || k === "arrowup") {
+      state.keys.up = pressed;
+      if (k === "arrowup") e.preventDefault();
+    } else if (k === "s" || k === "arrowdown") {
+      state.keys.down = pressed;
+      if (k === "arrowdown") e.preventDefault();
+    } else if (k === "a" || k === "arrowleft") {
+      state.keys.left = pressed;
+      if (k === "arrowleft") e.preventDefault();
+    } else if (k === "d" || k === "arrowright") {
+      state.keys.right = pressed;
+      if (k === "arrowright") e.preventDefault();
+    } else if (e.key === "Shift") {
+      state.keys.shift = pressed;
+    }
+  }
+
   window.addEventListener("keydown", (e) => {
+    handleKeyChange(e, true);
     if (e.key === "h" || e.key === "H") {
       toggleHud();
     } else if (e.key === " ") {
       e.preventDefault();
-      const tf = getShipTransform();
-      triggerSonar(tf.cx, tf.cy - 20 * tf.scale);
+      triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
     }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    handleKeyChange(e, false);
+  });
+
+  window.addEventListener("blur", () => {
+    state.keys.up = false;
+    state.keys.down = false;
+    state.keys.left = false;
+    state.keys.right = false;
+    state.keys.shift = false;
   });
 
   // Boot
