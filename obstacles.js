@@ -1,39 +1,44 @@
 "use strict";
 
 /**
- * GalleonObstacles — Shifting Wheeled Cannons & Loose Iron Ballast Obstacles.
+ * GalleonObstacles — Full Collision Detection & Shifting Obstacle Movement.
  *
- * Five heavy physics-driven obstacles roll and slide across the lower Gun Deck
- * and flooded Cargo Hold responding to:
- *   - Live galleon tilt trim (engaging rigging-ballast valves changes roll force!)
- *   - 10-second flood surges (rocks cannons & ballast blocks across the decks)
- *   - Sealed auxiliary bulkhead doors (act as physical stops with impact sparks)
- *   - Sonar pulses & Thermal Discharges (impulse nearby loose mass)
- *
- * Obstacles physically deflect/knock back the diver on contact with impact
- * sparks, bubble puffs, and optional muffled metallic clangs.
+ * Manages:
+ *  - 3 Gun Deck wheeled runaway cannons & 2 Cargo Hold cast-iron ballast blocks
+ *  - Continuous underwater deck-roll movement + ship tilt gravity + 10s surge rocking
+ *  - Full 4-side Minimum Translation Vector (MTV) Diver <-> Obstacle resolution
+ *    (zero clipping/tunneling; lets diver skim cleanly over tops or bounce sideways)
+ *  - Elastic Obstacle <-> Obstacle collisions on shared decks (with sparks & clang)
+ *  - Closed Auxiliary Bulkhead Door barrier collisions
+ *  - Cooling Ember scattering when hit by sliding heavy mass
+ *  - Optional solid Vent Chimney basalt cone deflection in world space
+ *  - Toggleable Collision Debug Overlay ([B] key) showing AABBs & velocity vectors
  */
 window.GalleonObstacles = (() => {
+  const DIVER_HALF_W = 13;
+  const DIVER_HALF_H = 18;
+
   function createState() {
     return {
+      debugBounds: false,
       items: [
-        // --- Gun Deck wheeled runaway iron cannons (deck floor y = -4) ---
+        // --- Gun Deck wheeled runaway iron cannons (shared floor y = -4) ---
         {
           id: "cannon-aft",
           kind: "cannon",
           deckId: "gundeck",
-          x: -142,
+          x: -154,
           y: -4,
-          minX: -196,
-          maxX: -94,
+          minX: -206,
+          maxX: 162, // full deck rail — stopped dynamically by closed gundeck-door!
           halfW: 15,
           height: 16,
-          vx: 0,
+          vx: 22,
           wheelRot: 0,
           mass: 1.15,
+          patrolPhase: 0.4,
           flash: 0,
-          doorId: "gundeck-door",
-          doorSide: -1, // blocked by closed gundeck-door on right
+          hitCooldown: 0,
         },
         {
           id: "cannon-mid",
@@ -41,78 +46,79 @@ window.GalleonObstacles = (() => {
           deckId: "gundeck",
           x: -24,
           y: -4,
-          minX: -70,
-          maxX: 30,
+          minX: -206,
+          maxX: 162,
           halfW: 16,
           height: 17,
-          vx: 14,
+          vx: -18,
           wheelRot: 0,
           mass: 1.25,
+          patrolPhase: 2.1,
           flash: 0,
-          doorId: "gundeck-door",
-          doorSide: 1, // blocked by closed gundeck-door on left
+          hitCooldown: 0,
         },
         {
           id: "cannon-fore",
           kind: "cannon",
           deckId: "gundeck",
-          x: 112,
+          x: 118,
           y: -4,
-          minX: 48,
+          minX: -206,
           maxX: 162,
           halfW: 15,
           height: 16,
-          vx: -10,
+          vx: -16,
           wheelRot: 0,
           mass: 1.1,
+          patrolPhase: 4.3,
           flash: 0,
-          doorId: null,
-          doorSide: 0,
+          hitCooldown: 0,
         },
-        // --- Cargo Hold heavy sliding iron ballast blocks (bilge floor y = +42) ---
+        // --- Cargo Hold heavy sliding iron ballast blocks (shared floor y = +42) ---
         {
           id: "ballast-aft",
           kind: "ballast",
           deckId: "hold",
-          x: -98,
+          x: -102,
           y: 42,
-          minX: -168,
-          maxX: -4,
+          minX: -176,
+          maxX: 160, // full bilge rail — stopped dynamically by closed hold-door!
           halfW: 14,
           height: 14,
-          vx: 8,
+          vx: 14,
           wheelRot: 0,
           mass: 1.6,
+          patrolPhase: 1.2,
           flash: 0,
-          doorId: "hold-door",
-          doorSide: -1,
+          hitCooldown: 0,
         },
         {
           id: "ballast-fore",
           kind: "ballast",
           deckId: "hold",
-          x: 84,
+          x: 92,
           y: 42,
-          minX: 28,
-          maxX: 158,
+          minX: -176,
+          maxX: 160,
           halfW: 15,
           height: 15,
-          vx: -12,
+          vx: -16,
           wheelRot: 0,
           mass: 1.7,
+          patrolPhase: 3.6,
           flash: 0,
-          doorId: "hold-door",
-          doorSide: 1,
+          hitCooldown: 0,
         },
       ],
       sparks: [],
       dust: [],
+      contactCount: 0,
     };
   }
 
   function spawnImpactSparks(os, lx, ly, dirX, count) {
     for (let i = 0; i < count; i++) {
-      if (os.sparks.length > 48) os.sparks.shift();
+      if (os.sparks.length > 56) os.sparks.shift();
       os.sparks.push({
         lx,
         ly,
@@ -125,7 +131,7 @@ window.GalleonObstacles = (() => {
   }
 
   function spawnDust(os, lx, ly, dirX) {
-    if (os.dust.length > 36) os.dust.shift();
+    if (os.dust.length > 40) os.dust.shift();
     os.dust.push({
       lx,
       ly: ly - 2,
@@ -137,72 +143,81 @@ window.GalleonObstacles = (() => {
     });
   }
 
-  /**
-   * Called on every 10-second flood surge to rock loose cannons & ballast!
-   */
   function applySurgeRocking(os, strength = 1.0) {
     for (let i = 0; i < os.items.length; i++) {
       const it = os.items[i];
       const dir = i % 2 === 0 ? 1 : -1;
-      it.vx += dir * (48 + Math.random() * 28) * strength / it.mass;
-      it.flash = Math.max(it.flash, 0.5);
+      it.vx += (dir * (52 + Math.random() * 28) * strength) / it.mass;
+      it.flash = Math.max(it.flash, 0.55);
     }
   }
 
-  /**
-   * Called by Sonar pulses / Thermal Discharges to shove nearby shifting obstacles.
-   */
   function impulseNearby(os, lx, ly, radius, force = 68) {
     for (const it of os.items) {
       const dx = it.x - lx;
       const dy = it.y - 8 - ly;
       const d = Math.hypot(dx, dy);
       if (d < radius && d > 1) {
-        const f = (1 - d / radius) * force / it.mass;
+        const f = ((1 - d / radius) * force) / it.mass;
         it.vx += (dx >= 0 ? 1 : -1) * f;
       }
     }
   }
 
   function update(os, dt, t, env) {
-    const { tf, diver, doors, water, screenToShip, onImpact } = env;
-    const tiltForce = Math.sin(tf.tilt) * 195; // positive tilt pulls bow-right (+x)
+    const {
+      tf,
+      width,
+      parallaxX,
+      diver,
+      doors,
+      water,
+      thermal,
+      getSeabedY,
+      screenToShip,
+      shipToScreen,
+      onImpact,
+    } = env;
 
+    const tiltForce = Math.sin(tf.tilt) * 165;
+    os.contactCount = 0;
+
+    // 1. Move each obstacle along its shared deck floor with dynamic door stops
     for (const it of os.items) {
-      // 1. Submerged viscous drag scaling from compartment flood depth
       const comp = water && water.decks && water.decks[it.deckId];
       const subFill = comp ? comp.fill : 0.2;
-      const drag = it.kind === "cannon" ? 0.968 : 0.952;
-      const waterDrag = drag - subFill * 0.018;
+      const baseDrag = it.kind === "cannon" ? 0.976 : 0.962;
+      const waterDrag = baseDrag - subFill * 0.015;
 
-      // Gentle rhythmic hull roll wave + gravity down ship tilt
-      const waveRock = Math.sin(t * 0.52 + it.x * 0.02) * 16;
-      const accel = (tiltForce + waveRock) / it.mass;
+      // Combine live hull tilt gravity + continuous underwater surge roll
+      const waveRoll = Math.sin(t * 0.72 + it.patrolPhase) * 42;
+      const accel = (tiltForce + waveRoll) / it.mass;
       it.vx += accel * dt;
       it.vx *= Math.pow(waterDrag, dt * 60);
 
-      // Clamp max sliding speed
-      const maxV = it.kind === "cannon" ? 96 : 64;
+      const maxV = it.kind === "cannon" ? 105 : 70;
       it.vx = Math.max(-maxV, Math.min(maxV, it.vx));
 
+      const prevX = it.x;
       it.x += it.vx * dt;
       it.wheelRot += (it.vx * dt) / 3.8;
       it.flash = Math.max(0, it.flash - dt * 2.2);
+      it.hitCooldown = Math.max(0, it.hitCooldown - dt);
 
-      // Skid dust when moving quickly
       if (Math.abs(it.vx) > 22 && Math.random() < dt * 9) {
         spawnDust(os, it.x - Math.sign(it.vx) * it.halfW * 0.6, it.y, Math.sign(it.vx));
       }
 
-      // 2. Dynamic bounds including closed auxiliary bulkhead door barriers
+      // Check closed auxiliary bulkhead doors along the obstacle's deck (swept side check!)
       let leftBound = it.minX;
       let rightBound = it.maxX;
-      if (it.doorId && doors && window.GalleonDoors) {
-        const d = window.GalleonDoors.getDoor(doors, it.doorId);
+      if (doors && window.GalleonDoors) {
+        const doorId = it.deckId === "gundeck" ? "gundeck-door" : it.deckId === "hold" ? "hold-door" : null;
+        const d = doorId ? window.GalleonDoors.getDoor(doors, doorId) : null;
         if (d && d.openProgress < 0.45) {
-          if (it.doorSide === -1) {
+          if (prevX <= d.lx) {
             rightBound = Math.min(rightBound, d.lx - 6 - it.halfW);
-          } else if (it.doorSide === 1) {
+          } else {
             leftBound = Math.max(leftBound, d.lx + 6 + it.halfW);
           }
         }
@@ -210,45 +225,155 @@ window.GalleonObstacles = (() => {
 
       if (it.x < leftBound) {
         it.x = leftBound;
-        if (Math.abs(it.vx) > 16) {
-          it.flash = 0.8;
+        if (Math.abs(it.vx) > 18 && it.hitCooldown <= 0) {
+          it.flash = 0.85;
+          it.hitCooldown = 0.2;
           spawnImpactSparks(os, it.x - it.halfW, it.y - 6, 1, 5);
           if (typeof onImpact === "function") onImpact(Math.abs(it.vx) / maxV);
         }
-        it.vx = Math.abs(it.vx) * 0.42;
+        it.vx = Math.abs(it.vx) * 0.55;
       } else if (it.x > rightBound) {
         it.x = rightBound;
-        if (Math.abs(it.vx) > 16) {
-          it.flash = 0.8;
+        if (Math.abs(it.vx) > 18 && it.hitCooldown <= 0) {
+          it.flash = 0.85;
+          it.hitCooldown = 0.2;
           spawnImpactSparks(os, it.x + it.halfW, it.y - 6, -1, 5);
           if (typeof onImpact === "function") onImpact(Math.abs(it.vx) / maxV);
         }
-        it.vx = -Math.abs(it.vx) * 0.42;
+        it.vx = -Math.abs(it.vx) * 0.55;
       }
+    }
 
-      // 3. Physical diver collision & knockback impulse
-      if (diver && screenToShip) {
-        const dl = screenToShip(diver.x, diver.y, tf);
-        const topY = it.y - it.height - 6;
-        if (dl.y > topY && dl.y < it.y + 8) {
-          const dx = dl.x - it.x;
-          const minSep = it.halfW + 13;
-          if (Math.abs(dx) < minSep) {
+    // 2. Elastic Obstacle <-> Obstacle collisions on same deck (prevents pass-through!)
+    for (let i = 0; i < os.items.length; i++) {
+      for (let j = i + 1; j < os.items.length; j++) {
+        const a = os.items[i];
+        const b = os.items[j];
+        if (a.deckId !== b.deckId) continue;
+
+        const dx = b.x - a.x;
+        const minDist = a.halfW + b.halfW + 2;
+        if (Math.abs(dx) < minDist) {
+          const sign = dx >= 0 ? 1 : -1;
+          const overlap = minDist - Math.abs(dx);
+          const totalM = a.mass + b.mass;
+          // Positional separation weighted by inverse mass
+          a.x -= sign * overlap * (b.mass / totalM);
+          b.x += sign * overlap * (a.mass / totalM);
+
+          // 1D elastic velocity impulse along X
+          const relV = (b.vx - a.vx) * sign;
+          if (relV < 0) {
+            const restitution = 0.62;
+            const impulse = (-(1 + restitution) * relV) / (1 / a.mass + 1 / b.mass);
+            a.vx -= (impulse / a.mass) * sign;
+            b.vx += (impulse / b.mass) * sign;
+
+            if (Math.abs(relV) > 16 && a.hitCooldown <= 0 && b.hitCooldown <= 0) {
+              const midX = (a.x + b.x) * 0.5;
+              a.flash = 0.88;
+              b.flash = 0.88;
+              a.hitCooldown = 0.22;
+              b.hitCooldown = 0.22;
+              spawnImpactSparks(os, midX, a.y - 8, -sign, 4);
+              spawnImpactSparks(os, midX, b.y - 8, sign, 4);
+              if (typeof onImpact === "function") onImpact(Math.min(1, Math.abs(relV) / 90));
+            }
+          }
+          os.contactCount += 1;
+        }
+      }
+    }
+
+    // 3. Full 4-side MTV Diver <-> Obstacle collision resolution (zero clipping!)
+    if (diver && screenToShip && shipToScreen) {
+      let dl = screenToShip(diver.x, diver.y, tf);
+      for (const it of os.items) {
+        const obsCx = it.x;
+        const obsCy = it.y - it.height * 0.5;
+        const obsHalfW = it.halfW;
+        const obsHalfH = it.height * 0.5;
+
+        const dx = dl.x - obsCx;
+        const dy = dl.y - obsCy;
+        const px = obsHalfW + DIVER_HALF_W - Math.abs(dx);
+        const py = obsHalfH + DIVER_HALF_H - Math.abs(dy);
+
+        if (px > 0 && py > 0) {
+          os.contactCount += 1;
+          if (py < px && dy < 0) {
+            // Skim cleanly over top of rolling cannon/ballast
+            dl.y = obsCy - obsHalfH - DIVER_HALF_H;
+            const wp = shipToScreen(dl.x, dl.y, tf);
+            diver.x = wp.x;
+            diver.y = wp.y;
+            if (diver.vy > 0) diver.vy = -18;
+            diver.landSquish = Math.max(diver.landSquish, 0.25);
+          } else {
+            // Solid side pushout & momentum transfer
             const side = dx >= 0 ? 1 : -1;
-            const knock = (92 + Math.abs(it.vx) * 1.4) * side;
-            diver.vx += knock;
-            diver.vy -= 48;
-            diver.landSquish = Math.max(diver.landSquish, 0.45);
-            it.flash = 0.9;
-            it.vx -= side * 12;
-            spawnImpactSparks(os, it.x + side * it.halfW, dl.y, side, 6);
-            if (typeof onImpact === "function") onImpact(0.72);
+            dl.x = obsCx + side * (obsHalfW + DIVER_HALF_W + 0.5);
+            const wp = shipToScreen(dl.x, dl.y, tf);
+            diver.x = wp.x;
+            diver.y = wp.y;
+
+            if (it.hitCooldown <= 0) {
+              const knock = (92 + Math.abs(it.vx) * 1.45) * side;
+              diver.vx = Math.sign(diver.vx) === side ? diver.vx + knock * 0.5 : knock;
+              diver.vy -= 36;
+              diver.landSquish = Math.max(diver.landSquish, 0.48);
+              it.vx -= side * 14;
+              it.flash = 0.92;
+              it.hitCooldown = 0.24;
+              spawnImpactSparks(os, it.x + side * it.halfW, dl.y, side, 6);
+              if (typeof onImpact === "function") onImpact(0.74);
+            }
+          }
+          dl = screenToShip(diver.x, diver.y, tf);
+        }
+      }
+    }
+
+    // 4. Obstacle <-> Cooling Ember scattering collision
+    if (thermal && Array.isArray(thermal.embers) && shipToScreen) {
+      for (const it of os.items) {
+        if (Math.abs(it.vx) < 8) continue;
+        const obScreen = shipToScreen(it.x, it.y - it.height * 0.5, tf);
+        for (const em of thermal.embers) {
+          const dx = em.x - obScreen.x;
+          const dy = em.y - obScreen.y;
+          const minR = it.halfW * tf.scale + em.r;
+          if (Math.abs(dx) < minR && Math.abs(dy) < it.height * 0.65 * tf.scale + em.r) {
+            const side = dx >= 0 ? 1 : -1;
+            em.vx += side * (45 + Math.abs(it.vx) * 0.8);
+            em.vy -= 22;
           }
         }
       }
     }
 
-    // 4. Update spark & skid dust pools
+    // 5. Diver <-> Solid Seabed Hydrothermal Vent Chimneys deflection
+    if (diver && thermal && Array.isArray(thermal.sources) && getSeabedY) {
+      const vScale = Math.max(0.7, Math.min(1.18, tf.scale * 1.05));
+      for (const src of thermal.sources) {
+        if (src.kind !== "vent") continue;
+        const vx = src.xFrac * width - parallaxX * 22;
+        const vy = getSeabedY(vx) - 10 * vScale;
+        const rx = 28 * vScale + 12;
+        const ry = 22 * vScale + 12;
+        const dx = (diver.x - vx) / rx;
+        const dy = (diver.y - vy) / ry;
+        const d2 = dx * dx + dy * dy;
+        if (d2 < 1 && d2 > 0.001) {
+          const d = Math.sqrt(d2);
+          diver.x = vx + (dx / d) * rx;
+          diver.y = vy + (dy / d) * ry;
+          diver.vy = Math.min(diver.vy, -24);
+        }
+      }
+    }
+
+    // 6. Update spark & skid dust pools
     for (let i = os.sparks.length - 1; i >= 0; i--) {
       const s = os.sparks[i];
       s.age += dt;
@@ -267,14 +392,10 @@ window.GalleonObstacles = (() => {
     }
   }
 
-  /**
-   * Renders shifting wheeled cannons, loose brass-strapped iron ballast blocks,
-   * skid dust, and metallic impact sparks inside ship-local coordinates.
-   */
   function drawObstacles(ctx, os, t, interiorAlpha) {
-    if (interiorAlpha <= 0.08) return;
+    if (interiorAlpha <= 0.08 && !os.debugBounds) return;
     ctx.save();
-    ctx.globalAlpha = Math.min(1, interiorAlpha * 0.98);
+    ctx.globalAlpha = os.debugBounds ? 1 : Math.min(1, interiorAlpha * 0.98);
 
     // Skid dust puffs behind moving obstacles
     for (const d of os.dust) {
@@ -291,7 +412,6 @@ window.GalleonObstacles = (() => {
 
       const speedNorm = Math.min(1, Math.abs(it.vx) / 55);
 
-      // Motion warning halo when sliding briskly or impacting
       if (speedNorm > 0.25 || it.flash > 0.05) {
         const a = Math.max(speedNorm * 0.28, it.flash * 0.48);
         const col = it.flash > 0.25 ? "255, 168, 86" : "240, 128, 72";
@@ -305,15 +425,12 @@ window.GalleonObstacles = (() => {
       }
 
       if (it.kind === "cannon") {
-        // --- Loose Wheeled Runaway Iron Cannon ---
-        // Stepped timber gun carriage
         ctx.fillStyle = it.flash > 0.1 ? "#4c3220" : "#342216";
         ctx.fillRect(-12, -10, 24, 6.5);
         ctx.strokeStyle = "rgba(182, 146, 98, 0.42)";
         ctx.lineWidth = 1;
         ctx.strokeRect(-12, -10, 24, 6.5);
 
-        // Spinning spoked carriage wheels
         for (const wx of [-8.5, 8.5]) {
           ctx.save();
           ctx.translate(wx, -3.2);
@@ -333,7 +450,6 @@ window.GalleonObstacles = (() => {
           ctx.restore();
         }
 
-        // Heavy dark-iron cannon barrel
         const facing = it.vx >= 0 ? 1 : -1;
         ctx.fillStyle = "#142630";
         ctx.beginPath();
@@ -350,7 +466,6 @@ window.GalleonObstacles = (() => {
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
-        // Motion chevron arrow on fast-sliding cannon
         if (speedNorm > 0.38) {
           ctx.strokeStyle = `rgba(255, 178, 92, ${speedNorm * 0.72})`;
           ctx.lineWidth = 1.2;
@@ -363,7 +478,6 @@ window.GalleonObstacles = (() => {
           ctx.stroke();
         }
       } else {
-        // --- Heavy Sliding Cast-Iron Ballast Block ---
         ctx.fillStyle = it.flash > 0.1 ? "#362b22" : "#12212a";
         ctx.beginPath();
         ctx.moveTo(-14, 0);
@@ -373,12 +487,10 @@ window.GalleonObstacles = (() => {
         ctx.closePath();
         ctx.fill();
 
-        // Riveted brass securing straps
         ctx.fillStyle = "rgba(186, 140, 74, 0.65)";
         ctx.fillRect(-8.5, -13, 2.8, 13);
         ctx.fillRect(5.7, -13, 2.8, 13);
 
-        // Rim highlight shifting amber under high speed
         ctx.strokeStyle =
           speedNorm > 0.3
             ? `rgba(255, 194, 102, ${0.48 + speedNorm * 0.4})`
@@ -386,9 +498,22 @@ window.GalleonObstacles = (() => {
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
-        // Hazard diagonal gleam bar
         ctx.fillStyle = speedNorm > 0.3 ? "rgba(255, 166, 78, 0.85)" : "rgba(116, 172, 186, 0.4)";
         ctx.fillRect(-4, -7.5, 8, 2.2);
+      }
+
+      // Optional wireframe collision box & velocity vector overlay ([B])
+      if (os.debugBounds) {
+        ctx.strokeStyle = it.flash > 0.1 ? "#ff6b52" : "#5ef2ff";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([2, 2]);
+        ctx.strokeRect(-it.halfW, -it.height, it.halfW * 2, it.height);
+        ctx.setLineDash([]);
+        ctx.strokeStyle = "#ffd078";
+        ctx.beginPath();
+        ctx.moveTo(0, -it.height * 0.5);
+        ctx.lineTo(it.vx * 0.45, -it.height * 0.5);
+        ctx.stroke();
       }
 
       ctx.restore();

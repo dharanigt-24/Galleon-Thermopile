@@ -2610,14 +2610,19 @@
       }
     }
 
-    // Update shifting cannon & loose iron ballast obstacles
+    // Update shifting cannon & loose iron ballast obstacles + full collision detection
     if (window.GalleonObstacles) {
       window.GalleonObstacles.update(obstacles, dt, state.time, {
         tf: tfShip,
+        width: state.width,
+        parallaxX: state.parallaxX,
         diver,
         doors,
         water,
+        thermal,
+        getSeabedY,
         screenToShip,
+        shipToScreen,
         onImpact: (intensity) => {
           state.cameraShake = Math.max(state.cameraShake, 0.16 + intensity * 0.28);
           playLeverClunk(true, intensity > 0.5);
@@ -3225,6 +3230,10 @@
       doBankDraw();
     } else if (k === "p") {
       if (btnFloodPump) btnFloodPump.click();
+    } else if (k === "b") {
+      if (window.GalleonObstacles) {
+        obstacles.debugBounds = !obstacles.debugBounds;
+      }
     } else if (k === "r") {
       state.navTargetDeckId = null;
       window.GalleonPlayer.reset(diver, state.width * 0.28, state.height * 0.5);
