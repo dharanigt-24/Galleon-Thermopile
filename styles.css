@@ -475,6 +475,22 @@ body {
   color: #ffd984;
 }
 
+.thermal-strip {
+  border-color: rgba(240, 134, 66, 0.22);
+}
+
+.thermal-readout {
+  border-left: none;
+  padding-left: 2px;
+  padding-right: 4px;
+  color: #f4b264;
+  border-right: 1px solid rgba(118, 178, 196, 0.2);
+}
+
+.thermal-readout.is-cold {
+  color: rgba(132, 176, 190, 0.72);
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;

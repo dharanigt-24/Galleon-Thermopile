@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="styles.css" />
   <script src="decks.js" defer></script>
   <script src="mechanisms.js" defer></script>
+  <script src="thermal.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -36,6 +37,11 @@
       <button class="ballast-btn" data-ballast="main" type="button" aria-pressed="false" title="Toggle Mainmast central ballast hoist">Main</button>
       <button class="ballast-btn" data-ballast="fore" type="button" aria-pressed="false" title="Toggle Foremast ballast winch & bow beacon">Fore</button>
       <span class="trim-readout" id="ship-trim" title="Current hull list angle">7.2°</span>
+    </div>
+    <div class="ballast-strip thermal-strip" role="group" aria-label="Thermal embers">
+      <span class="ballast-label">EMBERS</span>
+      <span class="trim-readout thermal-readout" id="thermal-count" title="Active glowing embers / total">6/10</span>
+      <button class="ballast-btn" id="btn-stoke" type="button" title="Rekindle all cooling embers">Stoke All</button>
     </div>
   </nav>
 
@@ -73,6 +79,7 @@
       <dt>Right-hold mouse</dt><dd>Swim toward beam</dd>
       <dt>Click / Space</dt><dd>Sonar pulse</dd>
       <dt>E near valve</dt><dd>Toggle ballast winch</dd>
+      <dt>Click / E ember</dt><dd>Stoke &amp; nudge ember</dd>
       <dt>F / L / C / R</dt><dd>Beam · Lantern · Decks · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>

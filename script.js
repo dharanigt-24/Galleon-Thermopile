@@ -24,6 +24,8 @@
   const deckButtons = Array.from(document.querySelectorAll(".deck-btn[data-deck]"));
   const ballastButtons = Array.from(document.querySelectorAll(".ballast-btn[data-ballast]"));
   const shipTrimEl = document.getElementById("ship-trim");
+  const thermalCountEl = document.getElementById("thermal-count");
+  const btnStoke = document.getElementById("btn-stoke");
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -89,6 +91,7 @@
     window.innerHeight * 0.5
   );
   const mech = window.GalleonMechanisms.createState();
+  const thermal = window.GalleonThermal.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -539,6 +542,26 @@
     osc.stop(now + 0.75);
   }
 
+  function playEmberStoke() {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(240, now);
+    osc.frequency.exponentialRampToValueAtTime(480, now + 0.14);
+
+    const g = a.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.06, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
   function onMechEvent(action) {
     state.cameraShake = Math.max(state.cameraShake, 0.42);
     playWinchClank(action === "engage");
@@ -569,6 +592,9 @@
     if (window.GalleonMechanisms) {
       const local = screenToShip(x, y, getShipTransform());
       window.GalleonMechanisms.impulseNearby(mech, local.x, local.y, 290);
+    }
+    if (window.GalleonThermal) {
+      window.GalleonThermal.impulseNearby(thermal, x, y, 220);
     }
     playSonarPing();
   }
@@ -2010,6 +2036,26 @@
       }
     }
 
+    // Update hydrothermal heat sources & interactive cooling ember objects
+    if (window.GalleonThermal) {
+      window.GalleonThermal.update(thermal, dt, state.time, {
+        width: state.width,
+        height: state.height,
+        parallaxX: state.parallaxX,
+        tf: tfShip,
+        shipToScreen,
+        getSeabedY,
+        diver,
+        lanternEnabled: state.lanternEnabled,
+        equilibrium: mech ? mech.equilibrium : 0,
+      });
+      if (thermalCountEl) {
+        const txt = `${thermal.hotCount}/${thermal.embers.length}`;
+        if (thermalCountEl.textContent !== txt) thermalCountEl.textContent = txt;
+        thermalCountEl.classList.toggle("is-cold", thermal.hotCount <= 2);
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2181,6 +2227,17 @@
     drawFishSchool(t, 0.85);
     drawJellyfish(t);
     drawSeabedForeground(t);
+    if (window.GalleonThermal) {
+      window.GalleonThermal.draw(ctx, thermal, t, {
+        width: state.width,
+        parallaxX: state.parallaxX,
+        tf: getShipTransform(),
+        shipToScreen,
+        getSeabedY,
+        diver,
+        lanternEnabled: state.lanternEnabled,
+      });
+    }
     window.GalleonPlayer.draw(ctx, diver, {
       shipScale: getShipTransform().scale,
       lightEnabled: state.lightEnabled,
@@ -2246,6 +2303,15 @@
         onMechEvent
       );
       if (hit) return;
+    }
+
+    // Allow left-clicking directly on any cooling ember to stoke & nudge it
+    if (window.GalleonThermal) {
+      const stoked = window.GalleonThermal.stokeAt(thermal, e.clientX, e.clientY, 26);
+      if (stoked) {
+        playEmberStoke();
+        return;
+      }
     }
 
     triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
@@ -2325,6 +2391,13 @@
       state.cutawayEnabled = !state.cutawayEnabled;
       btnCutaway.classList.toggle("active", state.cutawayEnabled);
       btnCutaway.setAttribute("aria-pressed", String(state.cutawayEnabled));
+    });
+  }
+
+  if (btnStoke) {
+    btnStoke.addEventListener("click", () => {
+      window.GalleonThermal.stokeAll(thermal);
+      playEmberStoke();
     });
   }
 
@@ -2459,7 +2532,7 @@
     } else if (k === "?" || k === "/") {
       toggleLegend();
     } else if (k === "e") {
-      // Context-smart [E]: toggle nearby rigging-ballast valve, otherwise emit sonar
+      // Context-smart [E]: toggle nearby valve -> stoke nearby ember -> emit sonar
       if (window.GalleonMechanisms) {
         const dLocal = screenToShip(diver.x, diver.y, getShipTransform());
         const toggled = window.GalleonMechanisms.toggleNearest(
@@ -2470,6 +2543,13 @@
           onMechEvent
         );
         if (toggled) return;
+      }
+      if (window.GalleonThermal) {
+        const stoked = window.GalleonThermal.stokeAt(thermal, diver.x, diver.y, 64);
+        if (stoked) {
+          playEmberStoke();
+          return;
+        }
       }
       triggerSonar(diver.x + diver.flipScale * 14, diver.y - 10);
     } else if (e.key === " ") {
