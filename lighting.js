@@ -91,9 +91,9 @@ window.GalleonLighting = (() => {
 
     if (ls.darkness < 0.04) return;
 
-    // Ensure offscreen lightmap stays ~half resolution for smooth soft falloff & 60fps
-    const mw = Math.max(240, Math.floor(width * 0.5));
-    const mh = Math.max(135, Math.floor(height * 0.5));
+    // Cap offscreen lightmap at 640x360 max for silky bilinear softness & fast HiDPI fillrate
+    const mw = Math.max(240, Math.min(640, Math.floor(width * 0.45)));
+    const mh = Math.max(135, Math.min(360, Math.floor(height * 0.45)));
     if (ls.maskCanvas.width !== mw || ls.maskCanvas.height !== mh) {
       ls.maskCanvas.width = mw;
       ls.maskCanvas.height = mh;

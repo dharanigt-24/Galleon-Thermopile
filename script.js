@@ -1,8 +1,50 @@
 "use strict";
 
 (() => {
+  // Lightweight CanvasRenderingContext2D.roundRect fallback for older webviews
+  if (
+    typeof CanvasRenderingContext2D !== "undefined" &&
+    !CanvasRenderingContext2D.prototype.roundRect
+  ) {
+    CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
+      const rad = Math.min(typeof r === "number" ? r : 0, Math.abs(w) * 0.5, Math.abs(h) * 0.5);
+      this.moveTo(x + rad, y);
+      this.arcTo(x + w, y, x + w, y + h, rad);
+      this.arcTo(x + w, y + h, x, y + h, rad);
+      this.arcTo(x, y + h, x, y, rad);
+      this.arcTo(x, y, x + w, y, rad);
+      this.closePath();
+      return this;
+    };
+  }
+
   const canvas = document.getElementById("scene");
   const ctx = canvas.getContext("2d", { alpha: false });
+
+  // Cached last DOM style values to avoid redundant per-frame style recalculations
+  const domCache = {
+    energyPct: -1,
+    sensorLeft: -1,
+    sensorDeg: -999,
+    harvestPct: -1,
+    bankStern: -1,
+    bankMain: -1,
+    bankBow: -1,
+    floodPct: -1,
+    progPct: -1,
+  };
+
+  function clearInputs() {
+    state.keys.up = false;
+    state.keys.down = false;
+    state.keys.left = false;
+    state.keys.right = false;
+    state.keys.shift = false;
+    state.keys.q = false;
+    state.mouseCruise = false;
+    state.touchStick.active = false;
+    state.touchStick.moved = false;
+  }
 
   // UI elements
   const hudTitle = document.getElementById("hud-title");
@@ -2274,6 +2316,12 @@
   // Simulation update
   function update(dt) {
     if (window.GalleonScreens && window.GalleonScreens.isFrozen(screens)) {
+      if (audio.ctx && audio.thrusterGain) {
+        audio.thrusterGain.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.08);
+      }
+      if (audio.ctx && audio.siphonGain) {
+        audio.siphonGain.gain.setTargetAtTime(0.0001, audio.ctx.currentTime, 0.08);
+      }
       return 0;
     }
     const motion = prefersReducedMotion ? 0.25 : 1;
@@ -2455,13 +2503,20 @@
         const col = window.GalleonSensor.tempToCss(sensor.diverTemp, 0.96);
         sensorTempEl.style.color = col;
         if (sensorMarkerEl) {
-          sensorMarkerEl.style.left = `${Math.round(
+          const sLeft = Math.round(
             window.GalleonSensor.tempToNorm(sensor.diverTemp) * 100
-          )}%`;
+          );
+          if (sLeft !== domCache.sensorLeft) {
+            domCache.sensorLeft = sLeft;
+            sensorMarkerEl.style.left = `${sLeft}%`;
+          }
         }
         if (sensorArrowEl) {
           const deg = Math.round((sensor.gradAngle * 180) / Math.PI);
-          sensorArrowEl.style.transform = `rotate(${deg}deg)`;
+          if (deg !== domCache.sensorDeg) {
+            domCache.sensorDeg = deg;
+            sensorArrowEl.style.transform = `rotate(${deg}deg)`;
+          }
           sensorArrowEl.style.opacity = sensor.gradMag > 0.8 ? "1" : "0.28";
           sensorArrowEl.style.color = col;
         }
@@ -2480,12 +2535,12 @@
 
       if (harvestFillEl) {
         const pct = Math.round((harvest.stored / harvest.maxStored) * 100);
-        harvestFillEl.style.width = `${pct}%`;
-        harvestFillEl.classList.toggle("is-full", pct >= 99);
-        if (harvestPctEl) {
-          const pStr = `${pct}%`;
-          if (harvestPctEl.textContent !== pStr) harvestPctEl.textContent = pStr;
+        if (pct !== domCache.harvestPct) {
+          domCache.harvestPct = pct;
+          harvestFillEl.style.width = `${pct}%`;
+          if (harvestPctEl) harvestPctEl.textContent = `${pct}%`;
         }
+        harvestFillEl.classList.toggle("is-full", pct >= 99);
       }
       if (btnDischarge) {
         btnDischarge.classList.toggle("is-ready", harvest.stored >= 20);
@@ -2516,9 +2571,27 @@
       const bStern = window.GalleonStorage.getBank(storage, "stern");
       const bMain = window.GalleonStorage.getBank(storage, "main");
       const bBow = window.GalleonStorage.getBank(storage, "bow");
-      if (bankBarStern && bStern) bankBarStern.style.height = `${Math.round(bStern.level)}%`;
-      if (bankBarMain && bMain) bankBarMain.style.height = `${Math.round(bMain.level)}%`;
-      if (bankBarBow && bBow) bankBarBow.style.height = `${Math.round(bBow.level)}%`;
+      if (bankBarStern && bStern) {
+        const v = Math.round(bStern.level);
+        if (v !== domCache.bankStern) {
+          domCache.bankStern = v;
+          bankBarStern.style.height = `${v}%`;
+        }
+      }
+      if (bankBarMain && bMain) {
+        const v = Math.round(bMain.level);
+        if (v !== domCache.bankMain) {
+          domCache.bankMain = v;
+          bankBarMain.style.height = `${v}%`;
+        }
+      }
+      if (bankBarBow && bBow) {
+        const v = Math.round(bBow.level);
+        if (v !== domCache.bankBow) {
+          domCache.bankBow = v;
+          bankBarBow.style.height = `${v}%`;
+        }
+      }
       if (bankTotalEl) {
         const txt = storage.allFull
           ? "FULL"
@@ -2600,11 +2673,13 @@
         const pct = Math.round(water.level * 100);
         const isHigh = water.level >= 0.56 && water.level < 0.82;
         const isCrit = water.level >= 0.82;
-        floodFillEl.style.width = `${pct}%`;
+        if (pct !== domCache.floodPct) {
+          domCache.floodPct = pct;
+          floodFillEl.style.width = `${pct}%`;
+          floodPctEl.textContent = `${pct}%`;
+        }
         floodFillEl.classList.toggle("is-high", isHigh);
         floodFillEl.classList.toggle("is-critical", isCrit);
-        const fTxt = `${pct}%`;
-        if (floodPctEl.textContent !== fTxt) floodPctEl.textContent = fTxt;
         floodPctEl.classList.toggle("is-high", isHigh);
         floodPctEl.classList.toggle("is-critical", isCrit);
       }
@@ -2707,7 +2782,10 @@
         if (progPctEl.textContent !== pStr) progPctEl.textContent = pStr;
         progPctEl.classList.toggle("is-complete", progress.overallPct >= 100);
       }
-      if (progFillEl) progFillEl.style.width = `${progress.overallPct}%`;
+      if (progFillEl && progress.overallPct !== domCache.progPct) {
+        domCache.progPct = progress.overallPct;
+        progFillEl.style.width = `${progress.overallPct}%`;
+      }
       if (progDecksEl) {
         const dStr = `DECK ${progress.decksDone}/5`;
         if (progDecksEl.textContent !== dStr) progDecksEl.textContent = dStr;
@@ -2741,6 +2819,7 @@
           btnNextLevel.classList.toggle("hidden", levels.currentIndex >= levels.levels.length - 1);
         }
         if (screenUI && !screens.victoryDismissed && screens.mode === "playing") {
+          clearInputs();
           playFullChargeChime();
           screenUI.show("victory", getScreenSnap());
         }
@@ -2754,6 +2833,7 @@
         screens.mode === "playing"
       ) {
         screens.failureTriggered = true;
+        clearInputs();
         if (state.audioEnabled) playWoodCreak();
         if (window.GalleonHorror) {
           window.GalleonHorror.triggerSurgeScare(horror, audio.ctx, audio.master, state.audioEnabled);
@@ -2824,7 +2904,11 @@
       playerStateEl.classList.toggle("is-dash", diver.state === "dash");
     }
     if (playerEnergyEl) {
-      playerEnergyEl.style.width = `${Math.round(diver.energy * 100)}%`;
+      const ePct = Math.round(diver.energy * 100);
+      if (ePct !== domCache.energyPct) {
+        domCache.energyPct = ePct;
+        playerEnergyEl.style.width = `${ePct}%`;
+      }
       playerEnergyEl.classList.toggle("is-exhausted", diver.exhausted);
     }
 
@@ -3341,6 +3425,7 @@
   if (btnPause) {
     btnPause.addEventListener("click", () => {
       if (screens.mode === "playing") {
+        clearInputs();
         screenUI.show("paused", getScreenSnap());
       } else if (screens.mode === "paused" || screens.mode === "restart") {
         screenUI.hide();
@@ -3500,6 +3585,7 @@
     if (e.key === "Escape" && screenUI) {
       e.preventDefault();
       if (screens.mode === "playing") {
+        clearInputs();
         screenUI.show("paused", getScreenSnap());
       } else if (screens.mode === "paused" || screens.mode === "restart") {
         screenUI.hide();
@@ -3600,16 +3686,13 @@
     handleKeyChange(e, false);
   });
 
-  window.addEventListener("blur", () => {
-    state.keys.up = false;
-    state.keys.down = false;
-    state.keys.left = false;
-    state.keys.right = false;
-    state.keys.shift = false;
-    state.keys.q = false;
-    state.mouseCruise = false;
-    state.touchStick.active = false;
-    state.touchStick.moved = false;
+  window.addEventListener("blur", clearInputs);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      clearInputs();
+    } else {
+      state.lastFrame = performance.now();
+    }
   });
 
   // Boot

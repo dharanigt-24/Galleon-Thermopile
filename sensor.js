@@ -59,13 +59,16 @@ window.GalleonSensor = (() => {
 
   function createState() {
     const heatCanvas = document.createElement("canvas");
-    heatCanvas.width = 96;
-    heatCanvas.height = 54;
+    heatCanvas.width = 88;
+    heatCanvas.height = 50;
+    const heatCtx = heatCanvas.getContext("2d");
     return {
       enabled: false,
       scanAlpha: 0, // smoothed 0..1 overlay visibility
       heatCanvas,
-      heatCtx: heatCanvas.getContext("2d"),
+      heatCtx,
+      heatImg: heatCtx.createImageData(heatCanvas.width, heatCanvas.height),
+      heatTimer: 0,
       sources: [], // cached active thermal nodes in screen coords each frame
       diverTemp: BASE_TEMP,
       gradX: 0,
@@ -255,33 +258,39 @@ window.GalleonSensor = (() => {
       if (e.alpha <= 0.02) sensor.pingEchoes.splice(i, 1);
     }
 
-    // Update offscreen low-res heatmap when visible
+    // Update offscreen low-res heatmap when visible (reused buffer, throttled to ~15 Hz)
     if (sensor.scanAlpha > 0.03) {
-      const hc = sensor.heatCanvas;
-      const hCtx = sensor.heatCtx;
-      const gw = hc.width;
-      const gh = hc.height;
-      const img = hCtx.createImageData(gw, gh);
-      const data = img.data;
-      const sx = env.width / gw;
-      const sy = env.height / gh;
+      sensor.heatTimer -= dt;
+      if (sensor.heatTimer <= 0) {
+        sensor.heatTimer = 0.066;
+        const hc = sensor.heatCanvas;
+        const hCtx = sensor.heatCtx;
+        const gw = hc.width;
+        const gh = hc.height;
+        const img = sensor.heatImg;
+        const data = img.data;
+        const sx = env.width / gw;
+        const sy = env.height / gh;
 
-      for (let py = 0; py < gh; py++) {
-        const wy = (py + 0.5) * sy;
-        for (let px = 0; px < gw; px++) {
-          const wx = (px + 0.5) * sx;
-          const temp = sampleTemp(wx, wy, sensor.sources);
-          const u = tempToNorm(temp);
-          const [r, g, b] = rampColor(u, 255);
-          const a = Math.round(Math.min(185, 22 + Math.pow(u, 0.85) * 168));
-          const idx = (py * gw + px) * 4;
-          data[idx] = r;
-          data[idx + 1] = g;
-          data[idx + 2] = b;
-          data[idx + 3] = a;
+        for (let py = 0; py < gh; py++) {
+          const wy = (py + 0.5) * sy;
+          for (let px = 0; px < gw; px++) {
+            const wx = (px + 0.5) * sx;
+            const temp = sampleTemp(wx, wy, sensor.sources);
+            const u = tempToNorm(temp);
+            const [r, g, b] = rampColor(u, 255);
+            const a = Math.round(Math.min(185, 22 + Math.pow(u, 0.85) * 168));
+            const idx = (py * gw + px) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = a;
+          }
         }
+        hCtx.putImageData(img, 0, 0);
       }
-      hCtx.putImageData(img, 0, 0);
+    } else {
+      sensor.heatTimer = 0;
     }
   }
 

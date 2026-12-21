@@ -292,11 +292,18 @@ window.GalleonWater = (() => {
 
     ctx.save();
 
+    // Sample undulating wave contour once per frame (reused for fill & crest stroke)
+    const step = 22;
+    const wavePts = [];
+    for (let x = -20; x <= width + 20; x += step) {
+      wavePts.push(x, getWaterYAt(ws, x, t));
+    }
+
     // 1. Translucent tinted floodwater body below the undulating wave line
     ctx.beginPath();
     ctx.moveTo(-20, height + 20);
-    for (let x = -20; x <= width + 20; x += 22) {
-      ctx.lineTo(x, getWaterYAt(ws, x, t));
+    for (let i = 0; i < wavePts.length; i += 2) {
+      ctx.lineTo(wavePts[i], wavePts[i + 1]);
     }
     ctx.lineTo(width + 20, height + 20);
     ctx.closePath();
@@ -327,14 +334,15 @@ window.GalleonWater = (() => {
     ctx.fillRect(0, ws.surfaceY - 6, width, 34);
     ctx.restore();
 
-    // 3. Crisp glowing meniscus waterline curve
+    // 3. Crisp glowing meniscus waterline curve (reusing sampled wave points)
     ctx.strokeStyle = crestColor;
     ctx.lineWidth = isCrit ? 2.2 : 1.7;
     ctx.beginPath();
-    for (let x = -20; x <= width + 20; x += 18) {
-      const y = getWaterYAt(ws, x, t);
-      if (x === -20) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    if (wavePts.length >= 2) {
+      ctx.moveTo(wavePts[0], wavePts[1]);
+      for (let i = 2; i < wavePts.length; i += 2) {
+        ctx.lineTo(wavePts[i], wavePts[i + 1]);
+      }
     }
     ctx.stroke();
 
