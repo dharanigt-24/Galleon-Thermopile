@@ -11,6 +11,7 @@
   <script src="sensor.js" defer></script>
   <script src="harvest.js" defer></script>
   <script src="storage.js" defer></script>
+  <script src="doors.js" defer></script>
   <script src="player.js" defer></script>
   <script src="script.js" defer></script>
 </head>
@@ -74,6 +75,18 @@
       <button class="ballast-btn" id="btn-bank-store" type="button" title="Deposit cell charge to bank (G)">Store</button>
       <button class="ballast-btn" id="btn-bank-draw" type="button" title="Draw stored charge into cell (V)">Draw</button>
     </div>
+    <div class="ballast-strip doors-strip" role="group" aria-label="Auxiliary bulkhead doors">
+      <span class="ballast-label">DOORS</span>
+      <button class="door-btn is-locked" data-door="stern-door" type="button" title="Stern Vault Door (40% Stern Bank or 30% CELL)">
+        <i class="door-dot"></i>Stern
+      </button>
+      <button class="door-btn is-locked" data-door="gundeck-door" type="button" title="Gun Deck Bulkhead (60% Main Bank or 35% CELL)">
+        <i class="door-dot"></i>Gun
+      </button>
+      <button class="door-btn is-locked" data-door="hold-door" type="button" title="Core Chamber Seal (80% Bow Bank or 45% CELL)">
+        <i class="door-dot"></i>Core
+      </button>
+    </div>
   </nav>
 
   <nav class="hud hud-controls" id="hud-controls" aria-label="Environment controls">
@@ -116,6 +129,7 @@
       <dt>Click / E ember</dt><dd>Stoke &amp; nudge ember</dd>
       <dt>Hold Q / X</dt><dd>Harvest heat · Discharge</dd>
       <dt>G / V near bank</dt><dd>Store · Draw reserve</dd>
+      <dt>E / Click door</dt><dd>Unlock &amp; cycle bulkhead</dd>
       <dt>F / L / C / T / R</dt><dd>Beam · Lantern · Decks · Thermal · Reset</dd>
       <dt>Touch drag</dt><dd>Virtual thumbstick</dd>
       <dt>H / ?</dt><dd>Hide HUD · Legend</dd>

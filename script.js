@@ -40,6 +40,7 @@
   const bankTotalEl = document.getElementById("bank-total");
   const btnBankStore = document.getElementById("btn-bank-store");
   const btnBankDraw = document.getElementById("btn-bank-draw");
+  const doorButtons = Array.from(document.querySelectorAll(".door-btn[data-door]"));
   const playerStateEl = document.getElementById("player-state");
   const playerEnergyEl = document.getElementById("player-energy");
   const animButtons = Array.from(document.querySelectorAll(".anim-btn[data-anim]"));
@@ -110,6 +111,7 @@
   const sensor = window.GalleonSensor.createState();
   const harvest = window.GalleonHarvest.createState();
   const storage = window.GalleonStorage.createState(harvest);
+  const doors = window.GalleonDoors.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -735,6 +737,60 @@
       }
     );
     return amt > 0;
+  }
+
+  function playDoorTone(action) {
+    if (!state.audioEnabled || !audio.ctx || !audio.master) return;
+    const a = audio.ctx;
+    const now = a.currentTime;
+    const osc = a.createOscillator();
+    const g = a.createGain();
+    if (action === "locked") {
+      osc.type = "square";
+      osc.frequency.setValueAtTime(112, now);
+      osc.frequency.exponentialRampToValueAtTime(72, now + 0.14);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.045, now + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    } else if (action === "unlock" || action === "override") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(196, now);
+      osc.frequency.exponentialRampToValueAtTime(392, now + 0.28);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.085, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+    } else {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(action === "open" ? 84 : 118, now);
+      osc.frequency.exponentialRampToValueAtTime(action === "open" ? 132 : 76, now + 0.24);
+      const lp = a.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 260;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.06, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(audio.master);
+      osc.start(now);
+      osc.stop(now + 0.34);
+      return;
+    }
+    osc.connect(g);
+    g.connect(audio.master);
+    osc.start(now);
+    osc.stop(now + 0.45);
+  }
+
+  function onDoorEvent(action) {
+    playDoorTone(action);
+    if (action === "unlock" || action === "override") {
+      state.cameraShake = Math.max(state.cameraShake, 0.38);
+      if (window.GalleonStorage) window.GalleonStorage.saveState(storage, harvest);
+    }
+    if (action === "locked") {
+      state.cameraShake = Math.max(state.cameraShake, 0.22);
+    }
   }
 
   function onMechEvent(action) {
@@ -1596,6 +1652,11 @@
       window.GalleonStorage.drawBanks(ctx, storage, t, state.interiorAlpha);
     }
 
+    // Power-gated auxiliary bulkhead doors & power feed wires
+    if (window.GalleonDoors) {
+      window.GalleonDoors.drawDoors(ctx, doors, t, state.interiorAlpha, harvest);
+    }
+
     // Crisp rim highlight along upper hull sheer line
     ctx.strokeStyle =
       sonarBoost > 0
@@ -2334,6 +2395,25 @@
       }
     }
 
+    // Update power-gated auxiliary bulkhead doors & interior barriers
+    if (window.GalleonDoors) {
+      window.GalleonDoors.update(doors, dt, {
+        diver,
+        storage,
+        tf: tfShip,
+        screenToShip,
+        shipToScreen,
+      });
+      for (const btn of doorButtons) {
+        const d = window.GalleonDoors.getDoor(doors, btn.dataset.door);
+        if (!d) continue;
+        btn.classList.toggle("is-locked", !d.unlocked && !d.powered);
+        btn.classList.toggle("is-ready", !d.unlocked && d.powered);
+        btn.classList.toggle("is-unlocked", d.unlocked);
+        btn.classList.toggle("is-open", d.unlocked && d.isOpen);
+      }
+    }
+
     // Update active deck zone & smoothly cross-fade cutaway hull interior
     if (window.GalleonDecks) {
       const diverLocal = screenToShip(diver.x, diver.y, tfShip);
@@ -2610,6 +2690,15 @@
           return;
         }
       }
+
+      // Allow left-clicking directly on any auxiliary bulkhead door
+      if (window.GalleonDoors) {
+        const door = window.GalleonDoors.getNearestDoor(doors, clickLocal.x, clickLocal.y, 26);
+        if (door) {
+          window.GalleonDoors.interactDoor(doors, door, harvest, onDoorEvent);
+          return;
+        }
+      }
     }
 
     // Allow left-clicking directly on any cooling ember to stoke & nudge it
@@ -2739,6 +2828,13 @@
   if (btnBankDraw) {
     btnBankDraw.addEventListener("click", () => {
       doBankDraw();
+    });
+  }
+
+  for (const btn of doorButtons) {
+    btn.addEventListener("click", () => {
+      const d = window.GalleonDoors.getDoor(doors, btn.dataset.door);
+      if (d) window.GalleonDoors.interactDoor(doors, d, harvest, onDoorEvent);
     });
   }
 
@@ -2899,6 +2995,14 @@
             toggled.ventTimer = 0.9;
           }
           return;
+        }
+        // Next priority: interact with nearby auxiliary bulkhead door
+        if (window.GalleonDoors) {
+          const nearDoor = window.GalleonDoors.getNearestDoor(doors, dLocal.x, dLocal.y, 68);
+          if (nearDoor) {
+            window.GalleonDoors.interactDoor(doors, nearDoor, harvest, onDoorEvent);
+            return;
+          }
         }
       }
       if (window.GalleonThermal) {

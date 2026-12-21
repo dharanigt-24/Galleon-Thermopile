@@ -619,6 +619,73 @@ body {
   text-shadow: 0 0 8px rgba(255, 212, 118, 0.55);
 }
 
+.doors-strip {
+  border-color: rgba(118, 178, 196, 0.2);
+}
+
+.door-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(154, 188, 200, 0.16);
+  background: transparent;
+  color: var(--ink-dim);
+  font: inherit;
+  font-size: 0.58rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease;
+}
+
+.door-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #8f4f42;
+  transition: background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.door-btn.is-ready {
+  color: #ffe3a6;
+  border-color: rgba(248, 188, 86, 0.5);
+  background: rgba(84, 48, 14, 0.42);
+}
+
+.door-btn.is-ready .door-dot {
+  background: #f8c064;
+  box-shadow: 0 0 7px rgba(248, 192, 100, 0.85);
+}
+
+.door-btn.is-unlocked {
+  color: #d6f6ff;
+  border-color: rgba(103, 212, 230, 0.42);
+}
+
+.door-btn.is-unlocked .door-dot {
+  background: #67d4e6;
+}
+
+.door-btn.is-open {
+  color: #eafbff;
+  border-color: rgba(116, 232, 248, 0.7);
+  background: rgba(14, 58, 74, 0.58);
+}
+
+.door-btn.is-open .door-dot {
+  background: #8ef2ff;
+  box-shadow: 0 0 8px rgba(142, 242, 255, 0.9);
+}
+
+.door-btn:focus-visible {
+  outline: 1px solid var(--accent-cyan);
+  outline-offset: 2px;
+}
+
 @media (max-width: 640px) {
   .hud-title {
     top: 16px;
