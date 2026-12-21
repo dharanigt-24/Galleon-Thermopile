@@ -126,6 +126,7 @@
   const levers = window.GalleonLevers.createState();
   const obstacles = window.GalleonObstacles.createState();
   const lighting = window.GalleonLighting.createState();
+  const horror = window.GalleonHorror.createState();
 
   function getSeabedY(x) {
     const tf = getShipTransform();
@@ -2541,6 +2542,9 @@
           if (window.GalleonObstacles) {
             window.GalleonObstacles.applySurgeRocking(obstacles, 1.0);
           }
+          if (window.GalleonHorror) {
+            window.GalleonHorror.triggerSurgeScare(horror, audio.ctx, audio.master, state.audioEnabled);
+          }
         },
         onDeckFlooded: () => {
           state.cameraShake = Math.max(state.cameraShake, 0.28);
@@ -2629,6 +2633,21 @@
           state.cameraShake = Math.max(state.cameraShake, 0.16 + intensity * 0.28);
           playLeverClunk(true, intensity > 0.5);
         },
+      });
+    }
+
+    // Update abyssal horror audio cues, leviathan shadow, wisps, ash & blinking reef eyes
+    if (window.GalleonHorror) {
+      window.GalleonHorror.update(horror, dt, state.time, {
+        width: state.width,
+        height: state.height,
+        water,
+        lighting,
+        diver,
+        lightEnabled: state.lightEnabled,
+        audioEnabled: state.audioEnabled,
+        audioCtx: audio.ctx,
+        audioMaster: audio.master,
       });
     }
 
@@ -2797,6 +2816,9 @@
     drawAbyssBackdrop(t);
     drawGodRays(t);
     drawDistantReef(t);
+    if (window.GalleonHorror) {
+      window.GalleonHorror.drawBackground(ctx, horror, t, state.width, state.height);
+    }
     drawFishSchool(t, 0.5);
     drawKelpCluster(entities.kelpBack, t, 0.6);
     drawGalleon(t, sonarBoost);
@@ -2841,7 +2863,7 @@
         tf: getShipTransform(),
         diver,
         lightEnabled: state.lightEnabled,
-        lanternEnabled: state.lanternEnabled,
+        lanternEnabled: state.lanternEnabled && !(horror && horror.lanternCutout > 0.1 && Math.sin(t * 42) > 0),
         thermal,
         mech,
         storage,
@@ -2855,6 +2877,14 @@
         interiorAlpha: state.interiorAlpha,
         mouseX: state.mouseX,
         mouseY: state.mouseY,
+      });
+    }
+    if (window.GalleonHorror) {
+      window.GalleonHorror.drawForeground(ctx, horror, t, {
+        width: state.width,
+        height: state.height,
+        tf: getShipTransform(),
+        shipToScreen,
       });
     }
     if (window.GalleonSensor) {
